@@ -1,0 +1,4 @@
+name = "nova-demo"
+workload = "system_vm"
+memory_mib = 2048
+vcpu_count = 2
