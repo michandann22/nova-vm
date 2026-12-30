@@ -9,7 +9,7 @@ A cross-platform hybrid virtualization platform: full-system virtual machines pl
 - **System VM:** QEMU-backed full-system virtualization, using host acceleration where supported.
 - **Application runtime:** Wasmtime-backed WebAssembly/WASI workloads.
 - **Control plane:** Rust library and CLI with a backend-neutral VM model.
-- **Hosts:** Windows, Linux, macOS; Android is a later host target with a distinct integration path.
+- **Hosts:** Windows first for development (QEMU + WHPX), then Linux and macOS; Android is a later host target with a distinct integration path.
 - **Builds:** GitHub Actions for Linux, Windows, and macOS.
 
 ## Reality of cross-platform support
@@ -30,7 +30,7 @@ docs/
 
 ## Build locally
 
-Install stable Rust using <https://rustup.rs/>.
+Install stable Rust using <https://rustup.rs/>. Windows-first setup and WHPX preparation are documented in [docs/windows-development.md](docs/windows-development.md).
 
 ```bash
 cargo fmt --all --check
