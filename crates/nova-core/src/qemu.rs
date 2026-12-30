@@ -376,7 +376,9 @@ mod tests {
     fn selects_whpx_acceleration_when_configured() {
         let mut boot = boot_config();
         boot.accelerator = QemuAccelerator::Whpx;
-        let plan = QemuLaunchPlan::from_spec_with_boot_config(&system_vm(), "qemu-system-x86_64", &boot).unwrap();
+        let plan =
+            QemuLaunchPlan::from_spec_with_boot_config(&system_vm(), "qemu-system-x86_64", &boot)
+                .unwrap();
         assert!(plan.args.windows(2).any(|pair| pair == ["-accel", "whpx"]));
     }
 
