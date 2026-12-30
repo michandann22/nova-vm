@@ -2,7 +2,9 @@
 
 pub mod qemu;
 
-pub use qemu::{QemuBootConfig, QemuDiskFormat, QemuLaunchPlan, QemuPlanError, QemuProcess};
+pub use qemu::{
+    QemuAccelerator, QemuBootConfig, QemuDiskFormat, QemuLaunchPlan, QemuPlanError, QemuProcess,
+};
 
 use std::fmt;
 
