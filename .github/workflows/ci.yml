@@ -62,7 +62,7 @@ jobs:
       - name: Install QEMU and static BusyBox
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils busybox-static
+          sudo apt-get install -y qemu-system-x86 qemu-utils busybox-static cpio linux-image-generic
 
       - name: Build NOVA CLI
         run: cargo build -p nova-cli --release
@@ -79,6 +79,9 @@ jobs:
           fi
           rootfs="$RUNNER_TEMP/nova-initramfs"
           mkdir -p "$rootfs"/{bin,dev,proc,sys}
+          sudo mknod "$rootfs/dev/console" c 5 1
+          sudo mknod "$rootfs/dev/null" c 1 3
+          sudo chown -R "$USER:$USER" "$rootfs"
           cp /bin/busybox "$rootfs/bin/busybox"
           ln -s busybox "$rootfs/bin/sh"
           ln -s busybox "$rootfs/bin/mount"
