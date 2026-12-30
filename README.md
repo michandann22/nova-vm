@@ -22,7 +22,13 @@ Run `nova host` to display the detected host OS, CPU architecture, and the initi
 
 The host report also recommends a QEMU accelerator: KVM or WHPX when the corresponding host interface is accessible, otherwise TCG software emulation. This is a conservative recommendation, not a forced launch-time override; an explicit `accelerator` value in a VM config remains authoritative.
 
-A positive probe is not a guarantee that a VM can boot. NOVA VM still needs to validate the KVM API or initialize WHPX, then integrate a VM execution backend and its device models. The current probe is deliberately read-only and does not change host settings.
+A positive host probe is not a guarantee that a VM can boot. Use
+`nova qemu-info <qemu_executable>` to inspect the QEMU version and the
+accelerators compiled into that particular QEMU binary. This is a separate
+check from host availability: a backend can be compiled into QEMU but still
+be unusable on the current host. Actual KVM API validation and WHPX runtime
+initialization remain subsequent backend-validation work. The host probe is
+deliberately read-only and does not change host settings.
 
 ## QEMU guest launch
 
@@ -81,7 +87,7 @@ The disk image and optional firmware file must already exist. QEMU must be insta
 ```text
 crates/
   nova-core/       Shared VM model, host probes, QEMU launch planning
-  nova-cli/        CLI for validation and QEMU guest launch
+  nova-cli/        CLI for validation, QEMU diagnostics, and guest launch
 examples/
   minimal-vm.toml  Example system VM configuration
 .github/workflows/
@@ -99,6 +105,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo build --workspace --release
 cargo run -p nova-cli -- info
 cargo run -p nova-cli -- host
+cargo run -p nova-cli -- qemu-info qemu-system-x86_64
 cargo run -p nova-cli -- validate examples/minimal-vm.toml
 ```
 
