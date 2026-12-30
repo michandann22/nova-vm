@@ -66,19 +66,19 @@ pub fn detect_host_info() -> HostInfo {
 pub fn probe_hardware_acceleration() -> AccelerationProbe {
     #[cfg(target_os = "windows")]
     {
-        return probe_whpx();
+        probe_whpx()
     }
     #[cfg(target_os = "linux")]
     {
-        return probe_kvm();
+        probe_kvm()
     }
     #[cfg(target_os = "android")]
     {
-        return AccelerationProbe {
+        AccelerationProbe {
             backend: Acceleration::Unknown,
             status: ProbeStatus::NotProbed,
             details: "Android device/kernel hypervisor support requires a dedicated probe; desktop KVM assumptions are not applied.".into(),
-        };
+        }
     }
     #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "android")))]
     {
