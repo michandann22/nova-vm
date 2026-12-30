@@ -165,7 +165,7 @@ jobs:
 
   kvm-runtime:
     name: Linux KVM runtime validation
-    if: vars.NOVA_KVM_RUNNER_ENABLED == 'true'
+    if: vars.NOVA_KVM_RUNNER_ENABLED == 'true' && github.event_name != 'pull_request'
     runs-on: [self-hosted, linux, kvm]
     timeout-minutes: 15
     steps:
@@ -188,7 +188,7 @@ jobs:
 
   whpx-runtime:
     name: Windows WHPX runtime validation
-    if: vars.NOVA_WHPX_RUNNER_ENABLED == 'true'
+    if: vars.NOVA_WHPX_RUNNER_ENABLED == 'true' && github.event_name != 'pull_request'
     runs-on: [self-hosted, windows, whpx]
     timeout-minutes: 15
     steps:
