@@ -29,6 +29,7 @@ pub struct QemuBootConfig {
     pub initrd: Option<PathBuf>,
     pub kernel_cmdline: Option<String>,
     pub machine_type: String,
+    pub cpu_model: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,6 +88,11 @@ impl QemuLaunchPlan {
                 "machine type must not be empty".into(),
             ));
         }
+        if boot.cpu_model.as_ref().is_some_and(|cpu| cpu.trim().is_empty()) {
+            return Err(QemuPlanError::InvalidBootConfig(
+                "CPU model must not be empty when supplied".into(),
+            ));
+        }
         if boot
             .firmware
             .as_ref()
@@ -143,6 +149,9 @@ impl QemuLaunchPlan {
             "-monitor".into(),
             "none".into(),
         ]);
+        if let Some(cpu_model) = &boot.cpu_model {
+            args.extend(["-cpu".into(), cpu_model.clone()]);
+        }
         if let Some(firmware) = &boot.firmware {
             args.extend(["-bios".into(), firmware.to_string_lossy().into_owned()]);
         }
@@ -248,6 +257,7 @@ mod tests {
             initrd: None,
             kernel_cmdline: None,
             machine_type: "q35".into(),
+            cpu_model: None,
         }
     }
 
@@ -324,6 +334,29 @@ mod tests {
                 .windows(2)
                 .any(|pair| pair == ["-append", "console=ttyS0 rdinit=/init"])
         );
+    }
+
+    #[test]
+    fn adds_explicit_cpu_model_when_configured() {
+        let mut boot = boot_config();
+        boot.cpu_model = Some("max".into());
+        let plan = QemuLaunchPlan::from_spec_with_boot_config(
+            &system_vm(),
+            "qemu-system-x86_64",
+            &boot,
+        )
+        .expect("valid CPU model should be accepted");
+        assert!(plan.args.windows(2).any(|pair| pair == ["-cpu", "max"]));
+    }
+
+    #[test]
+    fn rejects_empty_cpu_model() {
+        let mut boot = boot_config();
+        boot.cpu_model = Some("  ".into());
+        assert!(matches!(
+            QemuLaunchPlan::from_spec_with_boot_config(&system_vm(), "qemu-system-x86_64", &boot),
+            Err(QemuPlanError::InvalidBootConfig(_))
+        ));
     }
 
     #[test]
