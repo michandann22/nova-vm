@@ -1,5 +1,9 @@
-use nova_core::{VmSpec, WorkloadKind, detect_host_info, probe_hardware_acceleration};
+use nova_core::{
+    QemuBootConfig, QemuDiskFormat, QemuLaunchPlan, QemuProcess, VmSpec, WorkloadKind,
+    detect_host_info, probe_hardware_acceleration,
+};
 use serde::Deserialize;
+use std::path::Path;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -8,6 +12,11 @@ struct FileConfig {
     workload: ConfigWorkload,
     memory_mib: u32,
     vcpu_count: u16,
+    qemu_executable: Option<String>,
+    disk_image: Option<String>,
+    disk_format: Option<String>,
+    firmware: Option<String>,
+    machine_type: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -43,7 +52,7 @@ fn main() {
         Some("info") => {
             println!("NOVA VM {}", env!("CARGO_PKG_VERSION"));
             println!("Hybrid virtualization foundation");
-            println!("System VM: planned QEMU adapter");
+            println!("System VM: QEMU launch adapter");
             println!("Application runtime: planned Wasmtime adapter");
         }
         Some("validate") => {
@@ -59,35 +68,102 @@ fn main() {
                 }
             }
         }
+        Some("launch") => {
+            let Some(path) = args.next() else {
+                eprintln!("usage: nova launch <config.toml>");
+                std::process::exit(2);
+            };
+            match launch_config(&path) {
+                Ok(status) if status.success() => println!("QEMU guest exited successfully."),
+                Ok(status) => {
+                    eprintln!("QEMU guest exited with status: {status}");
+                    std::process::exit(1);
+                }
+                Err(error) => {
+                    eprintln!("Could not launch QEMU guest: {error}");
+                    std::process::exit(1);
+                }
+            }
+        }
         _ => {
             println!("NOVA VM — hybrid virtualization platform");
             println!("Commands:");
             println!("  nova info");
             println!("  nova host");
             println!("  nova validate <config.toml>");
+            println!("  nova launch <config.toml>");
         }
     }
 }
 
-fn parse_config(content: &str) -> Result<VmSpec, String> {
+fn parse_config(content: &str) -> Result<(VmSpec, FileConfig), String> {
     let config: FileConfig =
         toml::from_str(content).map_err(|error| format!("TOML parse error: {error}"))?;
 
     let spec = VmSpec {
-        name: config.name,
-        workload: config.workload.into(),
+        name: config.name.clone(),
+        workload: match &config.workload {
+            ConfigWorkload::SystemVm => WorkloadKind::SystemVm,
+            ConfigWorkload::WasmApplication => WorkloadKind::WasmApplication,
+        },
         memory_mib: config.memory_mib,
         vcpu_count: config.vcpu_count,
     };
 
     spec.validate().map_err(|error| error.to_string())?;
-    Ok(spec)
+    Ok((spec, config))
 }
 
 fn validate_config(path: &str) -> Result<(), String> {
     let content =
         std::fs::read_to_string(path).map_err(|error| format!("cannot read {path}: {error}"))?;
     parse_config(&content).map(|_| ())
+}
+
+fn launch_config(path: &str) -> Result<std::process::ExitStatus, String> {
+    let content =
+        std::fs::read_to_string(path).map_err(|error| format!("cannot read {path}: {error}"))?;
+    let (spec, config) = parse_config(&content)?;
+    if spec.workload != WorkloadKind::SystemVm {
+        return Err("the QEMU launch command only supports workload = \"system_vm\"".into());
+    }
+
+    let executable = config
+        .qemu_executable
+        .ok_or_else(|| "qemu_executable must be set for launch".to_string())?;
+    let disk_image = config
+        .disk_image
+        .ok_or_else(|| "disk_image must be set for launch".to_string())?;
+    let disk_path = Path::new(&disk_image);
+    if !disk_path.is_file() {
+        return Err(format!("disk image is not a file: {}", disk_path.display()));
+    }
+
+    let firmware = config.firmware.map(std::path::PathBuf::from);
+    if let Some(path) = &firmware {
+        if !path.is_file() {
+            return Err(format!("firmware is not a file: {}", path.display()));
+        }
+    }
+
+    let disk_format = match config.disk_format.as_deref().unwrap_or("qcow2") {
+        "qcow2" => QemuDiskFormat::Qcow2,
+        "raw" => QemuDiskFormat::Raw,
+        other => return Err(format!("unsupported disk_format: {other} (use raw or qcow2)")),
+    };
+    let boot = QemuBootConfig {
+        disk_image: disk_path.to_path_buf(),
+        disk_format,
+        firmware,
+        machine_type: config.machine_type.unwrap_or_else(|| "q35".into()),
+    };
+    let plan = QemuLaunchPlan::from_spec_with_boot_config(&spec, executable, &boot)
+        .map_err(|error| error.to_string())?;
+
+    let mut process = QemuProcess::spawn(&plan)
+        .map_err(|error| format!("failed to start {}: {error}", plan.executable.display()))?;
+    println!("Started QEMU process {} for VM \"{}\".", process.id(), spec.name);
+    process.wait().map_err(|error| format!("failed while waiting for QEMU: {error}"))
 }
 
 #[cfg(test)]
@@ -103,7 +179,7 @@ vcpu_count = 2
 
     #[test]
     fn parses_valid_system_vm_config() {
-        let spec = parse_config(VALID_CONFIG).expect("valid config should parse");
+        let (spec, _) = parse_config(VALID_CONFIG).expect("valid config should parse");
         assert_eq!(spec.name, "nova-demo");
         assert_eq!(spec.workload, WorkloadKind::SystemVm);
         assert_eq!(spec.memory_mib, 2048);
@@ -111,15 +187,28 @@ vcpu_count = 2
     }
 
     #[test]
+    fn parses_qemu_boot_settings() {
+        let config = format!(
+            "{VALID_CONFIG}\nqemu_executable = \"qemu-system-x86_64\"\ndisk_image = \"guest.qcow2\"\ndisk_format = \"qcow2\"\nfirmware = \"OVMF_CODE.fd\"\nmachine_type = \"q35\"\n"
+        );
+        let (_, parsed) = parse_config(&config).expect("boot settings should parse");
+        assert_eq!(parsed.qemu_executable.as_deref(), Some("qemu-system-x86_64"));
+        assert_eq!(parsed.disk_image.as_deref(), Some("guest.qcow2"));
+        assert_eq!(parsed.disk_format.as_deref(), Some("qcow2"));
+        assert_eq!(parsed.firmware.as_deref(), Some("OVMF_CODE.fd"));
+        assert_eq!(parsed.machine_type.as_deref(), Some("q35"));
+    }
+
+    #[test]
     fn parses_wasm_application_config() {
         let config = VALID_CONFIG.replace("system_vm", "wasm_application");
-        let spec = parse_config(&config).expect("valid WASM config should parse");
+        let (spec, _) = parse_config(&config).expect("valid WASM config should parse");
         assert_eq!(spec.workload, WorkloadKind::WasmApplication);
     }
 
     #[test]
     fn rejects_unknown_fields() {
-        let config = format!("{VALID_CONFIG}\\nunknown_option = true\\n");
+        let config = format!("{VALID_CONFIG}\nunknown_option = true\n");
         assert!(
             parse_config(&config)
                 .unwrap_err()
