@@ -148,7 +148,7 @@ mod tests {
     fn process_adapter_spawns_and_waits_without_a_shell() {
         let plan = QemuLaunchPlan {
             executable: std::env::current_exe().expect("test executable path"),
-            args: vec!["--version".into()],
+            args: vec!["--list".into()],
         };
 
         let mut process = QemuProcess::spawn(&plan).expect("test process should spawn");
