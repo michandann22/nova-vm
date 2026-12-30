@@ -69,6 +69,21 @@ pub fn detect_host_info() -> HostInfo {
 
 /// Probe only for an accessible host interface. This does not guarantee that a
 /// VM can boot: CPU, kernel, firmware, device-model and backend checks remain.
+/// Choose the safest QEMU accelerator based on the host probe. Hardware
+/// acceleration is recommended only when its host interface is accessible;
+/// otherwise NOVA falls back to portable TCG software emulation.
+pub fn recommended_qemu_accelerator(probe: &AccelerationProbe) -> QemuAccelerator {
+    if probe.status != ProbeStatus::Available {
+        return QemuAccelerator::Tcg;
+    }
+
+    match probe.backend {
+        Acceleration::Kvm => QemuAccelerator::Kvm,
+        Acceleration::Whpx => QemuAccelerator::Whpx,
+        _ => QemuAccelerator::Tcg,
+    }
+}
+
 pub fn probe_hardware_acceleration() -> AccelerationProbe {
     #[cfg(target_os = "windows")]
     {
@@ -269,6 +284,43 @@ mod tests {
             ProbeStatus::NotProbed,
             "desktop probe should run"
         );
+    }
+
+    #[test]
+    fn recommends_kvm_only_when_probe_is_available() {
+        let probe = AccelerationProbe {
+            backend: Acceleration::Kvm,
+            status: ProbeStatus::Available,
+            details: String::new(),
+        };
+        assert_eq!(recommended_qemu_accelerator(&probe), QemuAccelerator::Kvm);
+    }
+
+    #[test]
+    fn recommends_tcg_when_hardware_acceleration_is_unavailable() {
+        for status in [
+            ProbeStatus::Unavailable,
+            ProbeStatus::Inaccessible,
+            ProbeStatus::NotProbed,
+            ProbeStatus::Unknown,
+        ] {
+            let probe = AccelerationProbe {
+                backend: Acceleration::Kvm,
+                status,
+                details: String::new(),
+            };
+            assert_eq!(recommended_qemu_accelerator(&probe), QemuAccelerator::Tcg);
+        }
+    }
+
+    #[test]
+    fn recommends_whpx_for_an_available_whpx_probe() {
+        let probe = AccelerationProbe {
+            backend: Acceleration::Whpx,
+            status: ProbeStatus::Available,
+            details: String::new(),
+        };
+        assert_eq!(recommended_qemu_accelerator(&probe), QemuAccelerator::Whpx);
     }
 
     #[test]
