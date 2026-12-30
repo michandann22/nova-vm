@@ -20,6 +20,7 @@ struct FileConfig {
     initrd: Option<String>,
     kernel_cmdline: Option<String>,
     machine_type: Option<String>,
+    cpu_model: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -179,6 +180,7 @@ fn launch_config(path: &str) -> Result<std::process::ExitStatus, String> {
         initrd,
         kernel_cmdline: config.kernel_cmdline,
         machine_type: config.machine_type.unwrap_or_else(|| "q35".into()),
+        cpu_model: config.cpu_model,
     };
     let plan = QemuLaunchPlan::from_spec_with_boot_config(&spec, executable, &boot)
         .map_err(|error| error.to_string())?;
@@ -229,6 +231,7 @@ vcpu_count = 2
         assert_eq!(parsed.disk_format.as_deref(), Some("qcow2"));
         assert_eq!(parsed.firmware.as_deref(), Some("OVMF_CODE.fd"));
         assert_eq!(parsed.machine_type.as_deref(), Some("q35"));
+        assert_eq!(parsed.cpu_model.as_deref(), Some("max"));
     }
 
     #[test]
