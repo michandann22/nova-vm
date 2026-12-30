@@ -1,9 +1,10 @@
 //! QEMU command planning for NOVA system VMs.
 //!
-//! This module builds an argument-safe launch plan. It deliberately does not
-//! spawn QEMU until guest firmware, storage and lifecycle supervision are wired.
+//! This module builds argument-safe launch plans and supervises a spawned QEMU
+//! process. Guest firmware and storage configuration are still separate work.
 
 use std::path::PathBuf;
+use std::process::{Child, Command, ExitStatus};
 
 use crate::{VmSpec, WorkloadKind};
 
@@ -63,6 +64,43 @@ impl QemuLaunchPlan {
     }
 }
 
+/// A running QEMU child process. The caller owns its lifecycle and must wait
+/// for it or explicitly terminate it.
+#[derive(Debug)]
+pub struct QemuProcess {
+    child: Child,
+}
+
+impl QemuProcess {
+    /// Start QEMU directly without a shell, preserving each argument as a
+    /// separate operating-system argument.
+    pub fn spawn(plan: &QemuLaunchPlan) -> std::io::Result<Self> {
+        let child = Command::new(&plan.executable).args(&plan.args).spawn()?;
+        Ok(Self { child })
+    }
+
+    /// Return the operating-system process identifier.
+    pub fn id(&self) -> u32 {
+        self.child.id()
+    }
+
+    /// Check whether QEMU has exited without blocking.
+    pub fn try_wait(&mut self) -> std::io::Result<Option<ExitStatus>> {
+        self.child.try_wait()
+    }
+
+    /// Wait until QEMU exits and return its exit status.
+    pub fn wait(&mut self) -> std::io::Result<ExitStatus> {
+        self.child.wait()
+    }
+
+    /// Request termination and wait for the process to exit.
+    pub fn terminate(&mut self) -> std::io::Result<ExitStatus> {
+        self.child.kill()?;
+        self.child.wait()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,6 +145,18 @@ mod tests {
             QemuLaunchPlan::from_spec(&spec, "qemu-system-x86_64"),
             Err(QemuPlanError::UnsupportedWorkload)
         );
+    }
+
+    #[test]
+    fn process_adapter_spawns_and_waits_without_a_shell() {
+        let plan = QemuLaunchPlan {
+            executable: std::env::current_exe().expect("test executable path"),
+            args: vec!["--version".into()],
+        };
+
+        let mut process = QemuProcess::spawn(&plan).expect("test process should spawn");
+        assert!(process.id() > 0);
+        assert!(process.wait().expect("test process should exit").success());
     }
 
     #[test]
