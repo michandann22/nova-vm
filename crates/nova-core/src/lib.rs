@@ -57,10 +57,12 @@ impl fmt::Display for ValidationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::EmptyName => write!(f, "VM name must not be empty"),
-            Self::MemoryOutOfRange { supplied, min, max } =>
-                write!(f, "memory {supplied} MiB is outside {min}..={max} MiB"),
-            Self::CpuCountOutOfRange { supplied, min, max } =>
-                write!(f, "vCPU count {supplied} is outside {min}..={max}"),
+            Self::MemoryOutOfRange { supplied, min, max } => {
+                write!(f, "memory {supplied} MiB is outside {min}..={max} MiB")
+            }
+            Self::CpuCountOutOfRange { supplied, min, max } => {
+                write!(f, "vCPU count {supplied} is outside {min}..={max}")
+            }
         }
     }
 }
@@ -75,12 +77,16 @@ impl VmSpec {
         }
         if !(128..=1_048_576).contains(&self.memory_mib) {
             return Err(ValidationError::MemoryOutOfRange {
-                supplied: self.memory_mib, min: 128, max: 1_048_576,
+                supplied: self.memory_mib,
+                min: 128,
+                max: 1_048_576,
             });
         }
         if !(1..=256).contains(&self.vcpu_count) {
             return Err(ValidationError::CpuCountOutOfRange {
-                supplied: self.vcpu_count, min: 1, max: 256,
+                supplied: self.vcpu_count,
+                min: 1,
+                max: 256,
             });
         }
         Ok(())
@@ -126,6 +132,9 @@ mod tests {
     fn rejects_too_little_memory() {
         let mut spec = sample();
         spec.memory_mib = 64;
-        assert!(matches!(spec.validate(), Err(ValidationError::MemoryOutOfRange { .. })));
+        assert!(matches!(
+            spec.validate(),
+            Err(ValidationError::MemoryOutOfRange { .. })
+        ));
     }
 }
