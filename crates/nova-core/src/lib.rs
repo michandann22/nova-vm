@@ -1,3 +1,5 @@
+pub mod qemu;
+
 //! Shared, backend-neutral NOVA VM domain model.
 
 use std::fmt;
