@@ -106,6 +106,7 @@ cargo build --workspace --release
 cargo run -p nova-cli -- info
 cargo run -p nova-cli -- host
 cargo run -p nova-cli -- qemu-info qemu-system-x86_64
+cargo run -p nova-cli -- qemu-check qemu-system-x86_64 tcg
 cargo run -p nova-cli -- validate examples/minimal-vm.toml
 ```
 
