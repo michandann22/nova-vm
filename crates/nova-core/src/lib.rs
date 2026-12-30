@@ -2,6 +2,10 @@ pub mod qemu;
 
 //! Shared, backend-neutral NOVA VM domain model.
 
+pub mod qemu;
+
+pub use qemu::{QemuLaunchPlan, QemuPlanError, QemuProcess};
+
 use std::fmt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
