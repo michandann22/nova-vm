@@ -20,6 +20,8 @@ Run `nova host` to display the detected host OS, CPU architecture, and the initi
 - **Linux:** checks whether `/dev/kvm` can be opened by the current process.
 - **Android:** reports that device-specific hypervisor probing is not yet implemented; it does not assume desktop KVM availability.
 
+The host report also recommends a QEMU accelerator: KVM or WHPX when the corresponding host interface is accessible, otherwise TCG software emulation. This is a conservative recommendation, not a forced launch-time override; an explicit `accelerator` value in a VM config remains authoritative.
+
 A positive probe is not a guarantee that a VM can boot. NOVA VM still needs to validate the KVM API or initialize WHPX, then integrate a VM execution backend and its device models. The current probe is deliberately read-only and does not change host settings.
 
 ## QEMU guest launch
