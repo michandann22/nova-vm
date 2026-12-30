@@ -74,6 +74,9 @@ jobs:
       - name: Build NOVA CLI
         run: cargo build -p nova-cli --release
 
+      - name: Inspect QEMU accelerator capabilities
+        run: target/release/nova-cli qemu-info qemu-system-x86_64
+
       - name: Prepare a tiny Linux initramfs and guest disk
         id: guest
         shell: bash
