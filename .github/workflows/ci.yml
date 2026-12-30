@@ -120,6 +120,7 @@ jobs:
           disk_image = "$RUNNER_TEMP/nova-guest.qcow2"
           disk_format = "qcow2"
           machine_type = "q35"
+          cpu_model = "max"
           kernel = "${{ steps.guest.outputs.kernel }}"
           initrd = "${{ steps.guest.outputs.initrd }}"
           kernel_cmdline = "console=ttyS0 rdinit=/init panic=-1"
