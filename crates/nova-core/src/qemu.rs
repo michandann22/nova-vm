@@ -84,7 +84,11 @@ impl QemuLaunchPlan {
                 "machine type must not be empty".into(),
             ));
         }
-        if boot.firmware.as_ref().is_some_and(|path| path.as_os_str().is_empty()) {
+        if boot
+            .firmware
+            .as_ref()
+            .is_some_and(|path| path.as_os_str().is_empty())
+        {
             return Err(QemuPlanError::InvalidBootConfig(
                 "firmware path must not be empty when supplied".into(),
             ));
@@ -211,7 +215,14 @@ mod tests {
         assert_eq!(
             plan.args,
             [
-                "-name", "nova-test", "-m", "4096", "-smp", "4", "-display", "none",
+                "-name",
+                "nova-test",
+                "-m",
+                "4096",
+                "-smp",
+                "4",
+                "-display",
+                "none",
                 "-no-reboot"
             ]
         );
@@ -227,25 +238,36 @@ mod tests {
         .expect("valid boot configuration should produce a plan");
 
         assert!(plan.args.windows(2).any(|pair| pair == ["-machine", "q35"]));
-        assert!(plan.args.iter().any(|arg| arg == "file=guest.qcow2,format=qcow2,if=virtio"));
-        assert!(plan.args.windows(2).any(|pair| pair == ["-bios", "OVMF_CODE.fd"]));
-        assert!(plan.args.windows(2).any(|pair| pair == ["-serial", "stdio"]));
+        assert!(
+            plan.args
+                .iter()
+                .any(|arg| arg == "file=guest.qcow2,format=qcow2,if=virtio")
+        );
+        assert!(
+            plan.args
+                .windows(2)
+                .any(|pair| pair == ["-bios", "OVMF_CODE.fd"])
+        );
+        assert!(
+            plan.args
+                .windows(2)
+                .any(|pair| pair == ["-serial", "stdio"])
+        );
     }
 
     #[test]
     fn escapes_commas_in_disk_paths() {
         let mut boot = boot_config();
         boot.disk_image = "images/guest,backup.qcow2".into();
-        let plan = QemuLaunchPlan::from_spec_with_boot_config(
-            &system_vm(),
-            "qemu-system-x86_64",
-            &boot,
-        )
-        .expect("valid boot configuration should produce a plan");
+        let plan =
+            QemuLaunchPlan::from_spec_with_boot_config(&system_vm(), "qemu-system-x86_64", &boot)
+                .expect("valid boot configuration should produce a plan");
 
-        assert!(plan.args.iter().any(|arg| {
-            arg == "file=images/guest,,backup.qcow2,format=qcow2,if=virtio"
-        }));
+        assert!(
+            plan.args
+                .iter()
+                .any(|arg| { arg == "file=images/guest,,backup.qcow2,format=qcow2,if=virtio" })
+        );
     }
 
     #[test]
@@ -265,11 +287,7 @@ mod tests {
         boot.disk_image = PathBuf::new();
 
         assert!(matches!(
-            QemuLaunchPlan::from_spec_with_boot_config(
-                &system_vm(),
-                "qemu-system-x86_64",
-                &boot
-            ),
+            QemuLaunchPlan::from_spec_with_boot_config(&system_vm(), "qemu-system-x86_64", &boot),
             Err(QemuPlanError::InvalidBootConfig(_))
         ));
     }
