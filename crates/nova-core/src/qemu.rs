@@ -6,6 +6,15 @@ use std::process::{Child, Command, ExitStatus};
 use crate::{VmSpec, WorkloadKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QemuAccelerator { Tcg, Kvm, Whpx }
+
+impl QemuAccelerator {
+    pub fn as_str(self) -> &'static str {
+        match self { Self::Tcg => "tcg", Self::Kvm => "kvm", Self::Whpx => "whpx" }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QemuDiskFormat {
     Raw,
     Qcow2,
@@ -30,6 +39,7 @@ pub struct QemuBootConfig {
     pub kernel_cmdline: Option<String>,
     pub machine_type: String,
     pub cpu_model: Option<String>,
+    pub accelerator: QemuAccelerator,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,6 +148,8 @@ impl QemuLaunchPlan {
 
         let mut args = base_args(spec);
         args.extend([
+            "-accel".into(),
+            boot.accelerator.as_str().into(),
             "-machine".into(),
             boot.machine_type.clone(),
             "-drive".into(),
@@ -262,6 +274,7 @@ mod tests {
             kernel_cmdline: None,
             machine_type: "q35".into(),
             cpu_model: None,
+            accelerator: QemuAccelerator::Tcg,
         }
     }
 
@@ -296,6 +309,7 @@ mod tests {
         )
         .expect("valid boot configuration should produce a plan");
 
+        assert!(plan.args.windows(2).any(|pair| pair == ["-accel", "tcg"]));
         assert!(plan.args.windows(2).any(|pair| pair == ["-machine", "q35"]));
         assert!(
             plan.args
@@ -338,6 +352,22 @@ mod tests {
                 .windows(2)
                 .any(|pair| pair == ["-append", "console=ttyS0 rdinit=/init"])
         );
+    }
+
+    #[test]
+    fn selects_kvm_acceleration_when_configured() {
+        let mut boot = boot_config();
+        boot.accelerator = QemuAccelerator::Kvm;
+        let plan = QemuLaunchPlan::from_spec_with_boot_config(&system_vm(), "qemu-system-x86_64", &boot).unwrap();
+        assert!(plan.args.windows(2).any(|pair| pair == ["-accel", "kvm"]));
+    }
+
+    #[test]
+    fn selects_whpx_acceleration_when_configured() {
+        let mut boot = boot_config();
+        boot.accelerator = QemuAccelerator::Whpx;
+        let plan = QemuLaunchPlan::from_spec_with_boot_config(&system_vm(), "qemu-system-x86_64", &boot).unwrap();
+        assert!(plan.args.windows(2).any(|pair| pair == ["-accel", "whpx"]));
     }
 
     #[test]
