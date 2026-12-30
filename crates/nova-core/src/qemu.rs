@@ -1,12 +1,32 @@
-//! QEMU command planning for NOVA system VMs.
-//!
-//! This module builds argument-safe launch plans and supervises a spawned QEMU
-//! process. Guest firmware and storage configuration are still separate work.
+//! QEMU command planning and process supervision for NOVA system VMs.
 
 use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus};
 
 use crate::{VmSpec, WorkloadKind};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QemuDiskFormat {
+    Raw,
+    Qcow2,
+}
+
+impl QemuDiskFormat {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Raw => "raw",
+            Self::Qcow2 => "qcow2",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QemuBootConfig {
+    pub disk_image: PathBuf,
+    pub disk_format: QemuDiskFormat,
+    pub firmware: Option<PathBuf>,
+    pub machine_type: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QemuLaunchPlan {
@@ -17,6 +37,7 @@ pub struct QemuLaunchPlan {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QemuPlanError {
     InvalidSpec(String),
+    InvalidBootConfig(String),
     UnsupportedWorkload,
 }
 
@@ -24,6 +45,7 @@ impl std::fmt::Display for QemuPlanError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::InvalidSpec(error) => write!(f, "invalid VM specification: {error}"),
+            Self::InvalidBootConfig(error) => write!(f, "invalid QEMU boot configuration: {error}"),
             Self::UnsupportedWorkload => {
                 write!(f, "QEMU system backend only supports system VM workloads")
             }
@@ -34,31 +56,95 @@ impl std::fmt::Display for QemuPlanError {
 impl std::error::Error for QemuPlanError {}
 
 impl QemuLaunchPlan {
-    /// Create a minimal, headless QEMU launch plan from a validated system VM.
-    /// The executable is supplied by the caller so platform-specific QEMU
-    /// packaging and guest-architecture selection remain explicit.
+    /// Create a basic headless QEMU plan without guest storage or firmware.
+    /// Prefer from_spec_with_boot_config when preparing an actual guest boot.
     pub fn from_spec(spec: &VmSpec, executable: impl Into<PathBuf>) -> Result<Self, QemuPlanError> {
-        spec.validate()
-            .map_err(|error| QemuPlanError::InvalidSpec(error.to_string()))?;
-        if spec.workload != WorkloadKind::SystemVm {
-            return Err(QemuPlanError::UnsupportedWorkload);
+        validate_system_vm(spec)?;
+        Ok(Self {
+            executable: executable.into(),
+            args: base_args(spec),
+        })
+    }
+
+    /// Create a headless guest launch plan with an explicit machine and disk.
+    /// Paths are passed as individual process arguments, never through a shell.
+    pub fn from_spec_with_boot_config(
+        spec: &VmSpec,
+        executable: impl Into<PathBuf>,
+        boot: &QemuBootConfig,
+    ) -> Result<Self, QemuPlanError> {
+        validate_system_vm(spec)?;
+        if boot.disk_image.as_os_str().is_empty() {
+            return Err(QemuPlanError::InvalidBootConfig(
+                "disk image path must not be empty".into(),
+            ));
+        }
+        if boot.machine_type.trim().is_empty() {
+            return Err(QemuPlanError::InvalidBootConfig(
+                "machine type must not be empty".into(),
+            ));
+        }
+        if boot.firmware.as_ref().is_some_and(|path| path.as_os_str().is_empty()) {
+            return Err(QemuPlanError::InvalidBootConfig(
+                "firmware path must not be empty when supplied".into(),
+            ));
+        }
+
+        let mut args = base_args(spec);
+        args.extend([
+            "-machine".into(),
+            boot.machine_type.clone(),
+            "-drive".into(),
+            format!(
+                "file={},format={},if=virtio",
+                escape_drive_value(&boot.disk_image),
+                boot.disk_format.as_str()
+            ),
+            "-boot".into(),
+            "order=c".into(),
+            "-serial".into(),
+            "stdio".into(),
+            "-monitor".into(),
+            "none".into(),
+        ]);
+        if let Some(firmware) = &boot.firmware {
+            args.extend(["-bios".into(), firmware.to_string_lossy().into_owned()]);
         }
 
         Ok(Self {
             executable: executable.into(),
-            args: vec![
-                "-name".into(),
-                spec.name.clone(),
-                "-m".into(),
-                spec.memory_mib.to_string(),
-                "-smp".into(),
-                spec.vcpu_count.to_string(),
-                "-display".into(),
-                "none".into(),
-                "-no-reboot".into(),
-            ],
+            args,
         })
     }
+}
+
+fn validate_system_vm(spec: &VmSpec) -> Result<(), QemuPlanError> {
+    spec.validate()
+        .map_err(|error| QemuPlanError::InvalidSpec(error.to_string()))?;
+    if spec.workload != WorkloadKind::SystemVm {
+        return Err(QemuPlanError::UnsupportedWorkload);
+    }
+    Ok(())
+}
+
+fn base_args(spec: &VmSpec) -> Vec<String> {
+    vec![
+        "-name".into(),
+        spec.name.clone(),
+        "-m".into(),
+        spec.memory_mib.to_string(),
+        "-smp".into(),
+        spec.vcpu_count.to_string(),
+        "-display".into(),
+        "none".into(),
+        "-no-reboot".into(),
+    ]
+}
+
+/// QEMU's -drive option uses commas as separators; double commas in a value
+/// so paths containing commas remain a single option value.
+fn escape_drive_value(path: &std::path::Path) -> String {
+    path.to_string_lossy().replace(',', ",,")
 }
 
 /// A running QEMU child process. The caller owns its lifecycle and must wait
@@ -76,22 +162,18 @@ impl QemuProcess {
         Ok(Self { child })
     }
 
-    /// Return the operating-system process identifier.
     pub fn id(&self) -> u32 {
         self.child.id()
     }
 
-    /// Check whether QEMU has exited without blocking.
     pub fn try_wait(&mut self) -> std::io::Result<Option<ExitStatus>> {
         self.child.try_wait()
     }
 
-    /// Wait until QEMU exits and return its exit status.
     pub fn wait(&mut self) -> std::io::Result<ExitStatus> {
         self.child.wait()
     }
 
-    /// Request termination and wait for the process to exit.
     pub fn terminate(&mut self) -> std::io::Result<ExitStatus> {
         self.child.kill()?;
         self.child.wait()
@@ -111,6 +193,15 @@ mod tests {
         }
     }
 
+    fn boot_config() -> QemuBootConfig {
+        QemuBootConfig {
+            disk_image: "guest.qcow2".into(),
+            disk_format: QemuDiskFormat::Qcow2,
+            firmware: Some("OVMF_CODE.fd".into()),
+            machine_type: "q35".into(),
+        }
+    }
+
     #[test]
     fn builds_headless_qemu_arguments_without_shell_interpolation() {
         let plan = QemuLaunchPlan::from_spec(&system_vm(), "qemu-system-x86_64")
@@ -120,17 +211,41 @@ mod tests {
         assert_eq!(
             plan.args,
             [
-                "-name",
-                "nova-test",
-                "-m",
-                "4096",
-                "-smp",
-                "4",
-                "-display",
-                "none",
+                "-name", "nova-test", "-m", "4096", "-smp", "4", "-display", "none",
                 "-no-reboot"
             ]
         );
+    }
+
+    #[test]
+    fn builds_guest_boot_arguments_with_disk_and_firmware() {
+        let plan = QemuLaunchPlan::from_spec_with_boot_config(
+            &system_vm(),
+            "qemu-system-x86_64",
+            &boot_config(),
+        )
+        .expect("valid boot configuration should produce a plan");
+
+        assert!(plan.args.windows(2).any(|pair| pair == ["-machine", "q35"]));
+        assert!(plan.args.iter().any(|arg| arg == "file=guest.qcow2,format=qcow2,if=virtio"));
+        assert!(plan.args.windows(2).any(|pair| pair == ["-bios", "OVMF_CODE.fd"]));
+        assert!(plan.args.windows(2).any(|pair| pair == ["-serial", "stdio"]));
+    }
+
+    #[test]
+    fn escapes_commas_in_disk_paths() {
+        let mut boot = boot_config();
+        boot.disk_image = "images/guest,backup.qcow2".into();
+        let plan = QemuLaunchPlan::from_spec_with_boot_config(
+            &system_vm(),
+            "qemu-system-x86_64",
+            &boot,
+        )
+        .expect("valid boot configuration should produce a plan");
+
+        assert!(plan.args.iter().any(|arg| {
+            arg == "file=images/guest,,backup.qcow2,format=qcow2,if=virtio"
+        }));
     }
 
     #[test]
@@ -142,6 +257,21 @@ mod tests {
             QemuLaunchPlan::from_spec(&spec, "qemu-system-x86_64"),
             Err(QemuPlanError::UnsupportedWorkload)
         );
+    }
+
+    #[test]
+    fn rejects_empty_disk_path() {
+        let mut boot = boot_config();
+        boot.disk_image = PathBuf::new();
+
+        assert!(matches!(
+            QemuLaunchPlan::from_spec_with_boot_config(
+                &system_vm(),
+                "qemu-system-x86_64",
+                &boot
+            ),
+            Err(QemuPlanError::InvalidBootConfig(_))
+        ));
     }
 
     #[test]
