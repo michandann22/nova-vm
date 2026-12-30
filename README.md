@@ -10,7 +10,7 @@ A cross-platform hybrid virtualization platform: full-system virtual machines pl
 - **Application runtime:** Wasmtime-backed WebAssembly/WASI workloads.
 - **Control plane:** Rust library and CLI with a backend-neutral VM model.
 - **Platforms:** Windows and Linux desktop hosts, plus a dedicated Android version of NOVA VM. Android is a first-class product target with its own app and integration path, not an afterthought.
-- **Builds:** GitHub Actions CI targets Windows and Linux. macOS is not currently a supported development or release target.
+- **Builds:** GitHub Actions CI targets Windows and Linux.
 
 ## Reality of cross-platform support
 
