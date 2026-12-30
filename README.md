@@ -1,0 +1,59 @@
+# NOVA VM
+
+A cross-platform hybrid virtualization platform: full-system virtual machines plus a sandboxed application runtime.
+
+> Status: architecture scaffold / Phase 0. This repository does **not** yet boot guest operating systems. The first milestone is a buildable Rust workspace and a stable control-plane model.
+
+## Product direction
+
+- **System VM:** QEMU-backed full-system virtualization, using host acceleration where supported.
+- **Application runtime:** Wasmtime-backed WebAssembly/WASI workloads.
+- **Control plane:** Rust library and CLI with a backend-neutral VM model.
+- **Hosts:** Windows, Linux, macOS; Android is a later host target with a distinct integration path.
+- **Builds:** GitHub Actions for Linux, Windows, and macOS.
+
+## Reality of cross-platform support
+
+A single binary cannot provide identical hardware virtualization on every host. KVM, WHPX, and Apple's Hypervisor.framework have different APIs, permissions, CPU-architecture constraints, and device support. Android generally cannot expose a desktop-equivalent hypervisor API to ordinary apps. The initial Android milestone should be a management client and/or software-emulation prototype, not a promise of accelerated full-system virtualization.
+
+## Repository layout
+
+```text
+crates/
+  nova-core/       Shared VM and capability model
+  nova-cli/        Initial command-line interface
+docs/
+  architecture.md  Architecture decisions and milestones
+.github/workflows/
+  ci.yml           Cross-platform build and test
+```
+
+## Build locally
+
+Install stable Rust using <https://rustup.rs/>.
+
+```bash
+cargo fmt --all --check
+cargo test --workspace
+cargo build --workspace --release
+cargo run -p nova-cli -- info
+cargo run -p nova-cli -- validate examples/minimal-vm.toml
+```
+
+## Roadmap
+
+1. **Foundation:** shared model, config validation, CLI, CI.
+2. **Application runtime:** integrate Wasmtime and WASI permissions.
+3. **System VM adapter:** launch/manage QEMU, detect KVM/WHPX/HVF, expose capabilities.
+4. **Devices and lifecycle:** disk, network, display, snapshots, guest agent.
+5. **Desktop UI:** Tauri frontend over a local authenticated service.
+6. **Android:** management UI first; investigate NDK-compatible emulation and device restrictions.
+7. **Hardening:** threat model, sandbox boundaries, fuzzing, signing, reproducible releases.
+
+## Security
+
+Do not run guest workloads with elevated privileges by default. Treat VM images and guest configuration as untrusted input. Add explicit resource limits, file access policy, network policy, and signed release artifacts before production use.
+
+## License
+
+No license has been selected yet. Until one is chosen and added, the repository's contents are not granted an open-source license.
