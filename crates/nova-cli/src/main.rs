@@ -1,4 +1,30 @@
 use nova_core::{VmSpec, WorkloadKind};
+use serde::Deserialize;
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileConfig {
+    name: String,
+    workload: ConfigWorkload,
+    memory_mib: u32,
+    vcpu_count: u16,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ConfigWorkload {
+    SystemVm,
+    WasmApplication,
+}
+
+impl From<ConfigWorkload> for WorkloadKind {
+    fn from(value: ConfigWorkload) -> Self {
+        match value {
+            ConfigWorkload::SystemVm => Self::SystemVm,
+            ConfigWorkload::WasmApplication => Self::WasmApplication,
+        }
+    }
+}
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -31,39 +57,71 @@ fn main() {
     }
 }
 
+fn parse_config(content: &str) -> Result<VmSpec, String> {
+    let config: FileConfig =
+        toml::from_str(content).map_err(|error| format!("TOML parse error: {error}"))?;
+
+    let spec = VmSpec {
+        name: config.name,
+        workload: config.workload.into(),
+        memory_mib: config.memory_mib,
+        vcpu_count: config.vcpu_count,
+    };
+
+    spec.validate().map_err(|error| error.to_string())?;
+    Ok(spec)
+}
+
 fn validate_config(path: &str) -> Result<(), String> {
-    let content = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?;
+    let content =
+        std::fs::read_to_string(path).map_err(|error| format!("cannot read {path}: {error}"))?;
+    parse_config(&content).map(|_| ())
+}
 
-    // Minimal starter parser for a deliberately tiny TOML subset.
-    // Replace with a maintained TOML parser before accepting untrusted configs.
-    let get = |key: &str| -> Result<String, String> {
-        content
-            .lines()
-            .map(str::trim)
-            .find_map(|line| line.strip_prefix(&format!("{key} = ")))
-            .map(|v| v.trim_matches('"').to_string())
-            .ok_or_else(|| format!("missing field: {key}"))
-    };
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    let name = get("name")?;
-    let memory_mib = get("memory_mib")?
-        .parse::<u32>()
-        .map_err(|e| e.to_string())?;
-    let vcpu_count = get("vcpu_count")?
-        .parse::<u16>()
-        .map_err(|e| e.to_string())?;
-    let workload = match get("workload")?.as_str() {
-        "system_vm" => WorkloadKind::SystemVm,
-        "wasm_application" => WorkloadKind::WasmApplication,
-        other => return Err(format!("unknown workload: {other}")),
-    };
+    const VALID_CONFIG: &str = r#"
+name = "nova-demo"
+workload = "system_vm"
+memory_mib = 2048
+vcpu_count = 2
+"#;
 
-    VmSpec {
-        name,
-        workload,
-        memory_mib,
-        vcpu_count,
+    #[test]
+    fn parses_valid_system_vm_config() {
+        let spec = parse_config(VALID_CONFIG).expect("valid config should parse");
+        assert_eq!(spec.name, "nova-demo");
+        assert_eq!(spec.workload, WorkloadKind::SystemVm);
+        assert_eq!(spec.memory_mib, 2048);
+        assert_eq!(spec.vcpu_count, 2);
     }
-    .validate()
-    .map_err(|e| e.to_string())
+
+    #[test]
+    fn parses_wasm_application_config() {
+        let config = VALID_CONFIG.replace("system_vm", "wasm_application");
+        let spec = parse_config(&config).expect("valid WASM config should parse");
+        assert_eq!(spec.workload, WorkloadKind::WasmApplication);
+    }
+
+    #[test]
+    fn rejects_unknown_fields() {
+        let config = format!("{VALID_CONFIG}\nunknown_option = true\n");
+        assert!(parse_config(&config).unwrap_err().contains("TOML parse error"));
+    }
+
+    #[test]
+    fn rejects_invalid_resource_limits() {
+        let config = VALID_CONFIG.replace("memory_mib = 2048", "memory_mib = 64");
+        assert!(parse_config(&config)
+            .unwrap_err()
+            .contains("outside 128..=1048576 MiB"));
+    }
+
+    #[test]
+    fn rejects_unknown_workload() {
+        let config = VALID_CONFIG.replace("system_vm", "container");
+        assert!(parse_config(&config).is_err());
+    }
 }
