@@ -195,7 +195,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
       - name: Install stable Rust
-        shell: powershell
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -File {0}
         run: |
           $rustup = Join-Path $env:RUNNER_TEMP "rustup-init.exe"
           Invoke-WebRequest -Uri "https://win.rustup.rs/x86_64" -OutFile $rustup
@@ -213,7 +213,7 @@ jobs:
           rustc --version
           cargo --version
       - name: Verify Windows Hypervisor Platform
-        shell: powershell
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -File {0}
         run: |
           $feature = Get-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform
           Write-Host "HypervisorPlatform state: $($feature.State)"
@@ -221,10 +221,10 @@ jobs:
             throw "Windows Hypervisor Platform is not enabled on this runner."
           }
       - name: Inspect QEMU accelerator capabilities
-        shell: powershell
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -File {0}
         run: |
           qemu-system-x86_64.exe --version
           cargo run -p nova-cli --release -- qemu-info qemu-system-x86_64.exe
       - name: Validate WHPX runtime initialization
-        shell: powershell
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -File {0}
         run: cargo run -p nova-cli --release -- qemu-check qemu-system-x86_64.exe whpx
