@@ -1,4 +1,4 @@
-use nova_core::{VmSpec, WorkloadKind};
+use nova_core::{VmSpec, WorkloadKind, detect_host_info};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -29,7 +29,7 @@ impl From<ConfigWorkload> for WorkloadKind {
 fn main() {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
-        Some("info") => {
+        Some("host") => {\n            let host = detect_host_info();\n            println!("Host operating system: {:?}", host.host_os);\n            println!("Host architecture: {}", host.host_arch);\n            println!("Hardware acceleration: not probed yet");\n            println!("System VM execution: not available until a backend is integrated");\n            println!("WASM execution: not available until the runtime is integrated");\n        }\n        Some("info") => {
             println!("NOVA VM {}", env!("CARGO_PKG_VERSION"));
             println!("Hybrid virtualization foundation");
             println!("System VM: planned QEMU adapter");
@@ -51,7 +51,7 @@ fn main() {
         _ => {
             println!("NOVA VM — hybrid virtualization platform");
             println!("Commands:");
-            println!("  nova info");
+            println!("  nova info");\n            println!("  nova host");
             println!("  nova validate <config.toml>");
         }
     }
