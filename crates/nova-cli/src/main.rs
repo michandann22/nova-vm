@@ -153,9 +153,7 @@ fn qemu_info(executable: &str) -> Result<(), String> {
 
     println!("Accelerators compiled into this QEMU binary:");
     print!("{details}");
-    println!(
-        "Note: compiled-in support does not guarantee host runtime availability."
-    );
+    println!("Note: compiled-in support does not guarantee host runtime availability.");
     Ok(())
 }
 
