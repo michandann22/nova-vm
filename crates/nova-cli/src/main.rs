@@ -1,6 +1,6 @@
 use nova_core::{
     QemuAccelerator, QemuBootConfig, QemuDiskFormat, QemuLaunchPlan, QemuProcess, VmSpec,
-    WorkloadKind, detect_host_info, probe_hardware_acceleration,
+    WorkloadKind, detect_host_info, probe_hardware_acceleration, recommended_qemu_accelerator,
 };
 use serde::Deserialize;
 use std::path::Path;
@@ -50,6 +50,10 @@ fn main() {
             println!("Host architecture: {}", host.host_arch);
             println!("Acceleration backend: {:?}", acceleration.backend);
             println!("Acceleration status: {:?}", acceleration.status);
+            println!(
+                "Recommended QEMU accelerator: {}",
+                recommended_qemu_accelerator(&acceleration).as_str()
+            );
             println!("Details: {}", acceleration.details);
             println!("System VM execution: not available until a backend is integrated");
             println!("WASM execution: not available until the runtime is integrated");
