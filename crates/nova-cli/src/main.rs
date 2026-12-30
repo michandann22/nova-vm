@@ -58,6 +58,16 @@ fn main() {
             println!("System VM execution: not available until a backend is integrated");
             println!("WASM execution: not available until the runtime is integrated");
         }
+        Some("qemu-info") => {
+            let Some(executable) = args.next() else {
+                eprintln!("usage: nova qemu-info <qemu_executable>");
+                std::process::exit(2);
+            };
+            if let Err(error) = qemu_info(&executable) {
+                eprintln!("Could not inspect QEMU: {error}");
+                std::process::exit(1);
+            }
+        }
         Some("info") => {
             println!("NOVA VM {}", env!("CARGO_PKG_VERSION"));
             println!("Hybrid virtualization foundation");
@@ -99,10 +109,54 @@ fn main() {
             println!("Commands:");
             println!("  nova info");
             println!("  nova host");
+            println!("  nova qemu-info <qemu_executable>");
             println!("  nova validate <config.toml>");
             println!("  nova launch <config.toml>");
         }
     }
+}
+
+fn qemu_info(executable: &str) -> Result<(), String> {
+    let version = std::process::Command::new(executable)
+        .arg("--version")
+        .output()
+        .map_err(|error| format!("failed to run {executable} --version: {error}"))?;
+    if !version.status.success() {
+        return Err(format!(
+            "{executable} --version exited with status {}",
+            version.status
+        ));
+    }
+
+    let version_text = String::from_utf8_lossy(&version.stdout);
+    println!("QEMU version: {}", version_text.trim());
+
+    let accelerators = std::process::Command::new(executable)
+        .args(["-accel", "help"])
+        .output()
+        .map_err(|error| format!("failed to query QEMU accelerators: {error}"))?;
+    if !accelerators.status.success() {
+        let stderr = String::from_utf8_lossy(&accelerators.stderr);
+        return Err(format!(
+            "QEMU accelerator query failed with status {}: {}",
+            accelerators.status,
+            stderr.trim()
+        ));
+    }
+
+    let stdout = String::from_utf8_lossy(&accelerators.stdout);
+    let stderr = String::from_utf8_lossy(&accelerators.stderr);
+    let details = format!("{stdout}{stderr}");
+    if details.trim().is_empty() {
+        return Err("QEMU returned an empty accelerator list".into());
+    }
+
+    println!("Accelerators compiled into this QEMU binary:");
+    print!("{details}");
+    println!(
+        "Note: compiled-in support does not guarantee host runtime availability."
+    );
+    Ok(())
 }
 
 fn parse_config(content: &str) -> Result<(VmSpec, FileConfig), String> {
