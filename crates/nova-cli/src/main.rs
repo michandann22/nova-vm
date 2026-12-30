@@ -1,5 +1,6 @@
 use nova_core::{
-    QemuBootConfig, QemuDiskFormat, QemuLaunchPlan, QemuProcess, VmSpec, WorkloadKind,
+    QemuAccelerator, QemuBootConfig, QemuDiskFormat, QemuLaunchPlan, QemuProcess, VmSpec,
+    WorkloadKind,
     detect_host_info, probe_hardware_acceleration,
 };
 use serde::Deserialize;
@@ -21,6 +22,7 @@ struct FileConfig {
     kernel_cmdline: Option<String>,
     machine_type: Option<String>,
     cpu_model: Option<String>,
+    accelerator: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -115,7 +117,17 @@ fn parse_config(content: &str) -> Result<(VmSpec, FileConfig), String> {
     };
 
     spec.validate().map_err(|error| error.to_string())?;
+    parse_accelerator(config.accelerator.as_deref())?;
     Ok((spec, config))
+}
+
+fn parse_accelerator(value: Option<&str>) -> Result<QemuAccelerator, String> {
+    match value.unwrap_or("tcg") {
+        "tcg" => Ok(QemuAccelerator::Tcg),
+        "kvm" => Ok(QemuAccelerator::Kvm),
+        "whpx" => Ok(QemuAccelerator::Whpx),
+        other => Err(format!("unsupported accelerator: {other} (use tcg, kvm, or whpx)")),
+    }
 }
 
 fn validate_config(path: &str) -> Result<(), String> {
@@ -181,6 +193,7 @@ fn launch_config(path: &str) -> Result<std::process::ExitStatus, String> {
         kernel_cmdline: config.kernel_cmdline,
         machine_type: config.machine_type.unwrap_or_else(|| "q35".into()),
         cpu_model: config.cpu_model,
+        accelerator: parse_accelerator(config.accelerator.as_deref())?,
     };
     let plan = QemuLaunchPlan::from_spec_with_boot_config(&spec, executable, &boot)
         .map_err(|error| error.to_string())?;
@@ -232,6 +245,18 @@ vcpu_count = 2
         assert_eq!(parsed.firmware.as_deref(), Some("OVMF_CODE.fd"));
         assert_eq!(parsed.machine_type.as_deref(), Some("q35"));
         assert_eq!(parsed.cpu_model.as_deref(), Some("max"));
+    }
+
+    #[test]
+    fn rejects_unknown_accelerator_during_validation() {
+        let config = format!("{VALID_CONFIG}\\naccelerator = \\"hyperfast\\"\\n");
+        assert!(parse_config(&config).unwrap_err().contains("unsupported accelerator"));
+    }
+
+    #[test]
+    fn defaults_accelerator_to_tcg() {
+        let (_, parsed) = parse_config(VALID_CONFIG).unwrap();
+        assert_eq!(parse_accelerator(parsed.accelerator.as_deref()).unwrap(), QemuAccelerator::Tcg);
     }
 
     #[test]
