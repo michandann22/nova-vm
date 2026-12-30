@@ -149,7 +149,11 @@ fn launch_config(path: &str) -> Result<std::process::ExitStatus, String> {
     let disk_format = match config.disk_format.as_deref().unwrap_or("qcow2") {
         "qcow2" => QemuDiskFormat::Qcow2,
         "raw" => QemuDiskFormat::Raw,
-        other => return Err(format!("unsupported disk_format: {other} (use raw or qcow2)")),
+        other => {
+            return Err(format!(
+                "unsupported disk_format: {other} (use raw or qcow2)"
+            ));
+        }
     };
     let boot = QemuBootConfig {
         disk_image: disk_path.to_path_buf(),
@@ -162,8 +166,14 @@ fn launch_config(path: &str) -> Result<std::process::ExitStatus, String> {
 
     let mut process = QemuProcess::spawn(&plan)
         .map_err(|error| format!("failed to start {}: {error}", plan.executable.display()))?;
-    println!("Started QEMU process {} for VM \"{}\".", process.id(), spec.name);
-    process.wait().map_err(|error| format!("failed while waiting for QEMU: {error}"))
+    println!(
+        "Started QEMU process {} for VM \"{}\".",
+        process.id(),
+        spec.name
+    );
+    process
+        .wait()
+        .map_err(|error| format!("failed while waiting for QEMU: {error}"))
 }
 
 #[cfg(test)]
@@ -192,7 +202,10 @@ vcpu_count = 2
             "{VALID_CONFIG}\nqemu_executable = \"qemu-system-x86_64\"\ndisk_image = \"guest.qcow2\"\ndisk_format = \"qcow2\"\nfirmware = \"OVMF_CODE.fd\"\nmachine_type = \"q35\"\n"
         );
         let (_, parsed) = parse_config(&config).expect("boot settings should parse");
-        assert_eq!(parsed.qemu_executable.as_deref(), Some("qemu-system-x86_64"));
+        assert_eq!(
+            parsed.qemu_executable.as_deref(),
+            Some("qemu-system-x86_64")
+        );
         assert_eq!(parsed.disk_image.as_deref(), Some("guest.qcow2"));
         assert_eq!(parsed.disk_format.as_deref(), Some("qcow2"));
         assert_eq!(parsed.firmware.as_deref(), Some("OVMF_CODE.fd"));
