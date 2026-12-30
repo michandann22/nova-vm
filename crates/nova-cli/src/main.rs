@@ -16,6 +16,9 @@ struct FileConfig {
     disk_image: Option<String>,
     disk_format: Option<String>,
     firmware: Option<String>,
+    kernel: Option<String>,
+    initrd: Option<String>,
+    kernel_cmdline: Option<String>,
     machine_type: Option<String>,
 }
 
@@ -146,6 +149,19 @@ fn launch_config(path: &str) -> Result<std::process::ExitStatus, String> {
         }
     }
 
+    let kernel = config.kernel.map(std::path::PathBuf::from);
+    if let Some(path) = &kernel {
+        if !path.is_file() {
+            return Err(format!("kernel is not a file: {}", path.display()));
+        }
+    }
+    let initrd = config.initrd.map(std::path::PathBuf::from);
+    if let Some(path) = &initrd {
+        if !path.is_file() {
+            return Err(format!("initrd is not a file: {}", path.display()));
+        }
+    }
+
     let disk_format = match config.disk_format.as_deref().unwrap_or("qcow2") {
         "qcow2" => QemuDiskFormat::Qcow2,
         "raw" => QemuDiskFormat::Raw,
@@ -159,6 +175,9 @@ fn launch_config(path: &str) -> Result<std::process::ExitStatus, String> {
         disk_image: disk_path.to_path_buf(),
         disk_format,
         firmware,
+        kernel,
+        initrd,
+        kernel_cmdline: config.kernel_cmdline,
         machine_type: config.machine_type.unwrap_or_else(|| "q35".into()),
     };
     let plan = QemuLaunchPlan::from_spec_with_boot_config(&spec, executable, &boot)
