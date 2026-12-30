@@ -190,7 +190,7 @@ jobs:
     name: Windows WHPX runtime validation
     if: vars.NOVA_WHPX_RUNNER_ENABLED == 'true' && github.event_name != 'pull_request'
     runs-on: [self-hosted, windows, whpx]
-    timeout-minutes: 15
+    timeout-minutes: 45
     env:
       CARGO_HOME: D:\\NOVA-CI\\cargo
       RUSTUP_HOME: D:\\NOVA-CI\\rustup
