@@ -53,6 +53,7 @@ jobs:
   qemu-guest-smoke:
     name: Linux guest boot smoke test
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -60,9 +61,15 @@ jobs:
       - name: Install Rust and QEMU tools
         uses: dtolnay/rust-toolchain@stable
       - name: Install QEMU and static BusyBox
+        timeout-minutes: 22
         run: |
-          sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils busybox-static cpio linux-image-generic
+          set -euo pipefail
+          if ! find /boot -maxdepth 1 -type f -name 'vmlinuz-*' -print -quit | grep -q .; then
+            echo "The GitHub-hosted runner does not have a preinstalled Linux kernel under /boot." >&2
+            exit 1
+          fi
+          timeout 8m sudo apt-get update -o Acquire::Retries=3 -o Acquire::http::Timeout=30
+          timeout 12m sudo DEBIAN_FRONTEND=noninteractive apt-get install -y qemu-system-x86 qemu-utils busybox-static cpio
 
       - name: Build NOVA CLI
         run: cargo build -p nova-cli --release
