@@ -37,10 +37,7 @@ impl QemuLaunchPlan {
     /// Create a minimal, headless QEMU launch plan from a validated system VM.
     /// The executable is supplied by the caller so platform-specific QEMU
     /// packaging and guest-architecture selection remain explicit.
-    pub fn from_spec(
-        spec: &VmSpec,
-        executable: impl Into<PathBuf>,
-    ) -> Result<Self, QemuPlanError> {
+    pub fn from_spec(spec: &VmSpec, executable: impl Into<PathBuf>) -> Result<Self, QemuPlanError> {
         spec.validate()
             .map_err(|error| QemuPlanError::InvalidSpec(error.to_string()))?;
         if spec.workload != WorkloadKind::SystemVm {
