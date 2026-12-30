@@ -191,19 +191,28 @@ jobs:
     if: vars.NOVA_WHPX_RUNNER_ENABLED == 'true' && github.event_name != 'pull_request'
     runs-on: [self-hosted, windows, whpx]
     timeout-minutes: 15
+    env:
+      CARGO_HOME: D:\\NOVA-CI\\cargo
+      RUSTUP_HOME: D:\\NOVA-CI\\rustup
+      TEMP: D:\\NOVA-CI\\temp
+      TMP: D:\\NOVA-CI\\temp
     steps:
       - name: Check out source
         uses: actions/checkout@v4
       - name: Install stable Rust
         shell: powershell -NoProfile -ExecutionPolicy Bypass -File {0}
         run: |
+          New-Item -ItemType Directory -Force -Path $env:CARGO_HOME, $env:RUSTUP_HOME, $env:TEMP | Out-Null
+          Write-Host "Rust toolchain: $env:RUSTUP_HOME"
+          Write-Host "Cargo cache: $env:CARGO_HOME"
+          Write-Host "Temporary files: $env:TEMP"
           $rustup = Join-Path $env:RUNNER_TEMP "rustup-init.exe"
           Invoke-WebRequest -Uri "https://win.rustup.rs/x86_64" -OutFile $rustup
           & $rustup -y --profile minimal --default-toolchain stable
           if ($LASTEXITCODE -ne 0) {
             throw "rustup installation failed with exit code $LASTEXITCODE"
           }
-          $cargoBin = Join-Path $env:USERPROFILE ".cargo\\bin"
+          $cargoBin = Join-Path $env:CARGO_HOME "bin"
           Add-Content -Path $env:GITHUB_PATH -Value $cargoBin
           $env:PATH = "$cargoBin;$env:PATH"
           rustup component add rustfmt clippy
