@@ -50,7 +50,7 @@ fn validate_config(path: &str) -> Result<(), String> {
         .parse::<u32>()
         .map_err(|e| e.to_string())?;
     let vcpu_count = get("vcpu_count")?
-        .parse::<u8>()
+        .parse::<u16>()
         .map_err(|e| e.to_string())?;
     let workload = match get("workload")?.as_str() {
         "system_vm" => WorkloadKind::SystemVm,
