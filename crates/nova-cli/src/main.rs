@@ -180,7 +180,22 @@ fn qemu_check(executable: &str, accelerator: QemuAccelerator) -> Result<(), Stri
     use std::process::Stdio;
 
     let mut child = std::process::Command::new(executable)
-        .args(["-machine", "none", "-accel", accelerator.as_str(), "-nodefaults", "-display", "none", "-S", "-monitor", "none", "-serial", "none", "-qmp", "stdio"])
+        .args([
+            "-machine",
+            "none",
+            "-accel",
+            accelerator.as_str(),
+            "-nodefaults",
+            "-display",
+            "none",
+            "-S",
+            "-monitor",
+            "none",
+            "-serial",
+            "none",
+            "-qmp",
+            "stdio",
+        ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -195,13 +210,20 @@ fn qemu_check(executable: &str, accelerator: QemuAccelerator) -> Result<(), Stri
         .map_err(|error| format!("could not send QMP shutdown commands: {error}"))?;
     drop(input);
 
-    let output = child.wait_with_output().map_err(|error| format!("could not wait for QEMU: {error}"))?;
+    let output = child
+        .wait_with_output()
+        .map_err(|error| format!("could not wait for QEMU: {error}"))?;
     if output.status.success() {
         Ok(())
     } else {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let stdout = String::from_utf8_lossy(&output.stdout);
-        Err(format!("QEMU exited with {}. stderr: {}; QMP: {}", output.status, stderr.trim(), stdout.trim()))
+        Err(format!(
+            "QEMU exited with {}. stderr: {}; QMP: {}",
+            output.status,
+            stderr.trim(),
+            stdout.trim()
+        ))
     }
 }
 fn parse_config(content: &str) -> Result<(VmSpec, FileConfig), String> {
