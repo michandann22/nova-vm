@@ -2,7 +2,7 @@
 
 A cross-platform hybrid virtualization platform: full-system virtual machines plus a sandboxed application runtime.
 
-> Status: early implementation. NOVA VM now builds QEMU guest launch plans and exposes a CLI launch command, but a successful real guest boot has not yet been demonstrated in CI.
+> Status: early implementation. NOVA VM builds QEMU guest launch plans, exposes a CLI launch command, and has a real Linux guest boot smoke test in CI. QEMU acceleration selection is configurable; host-specific accelerated boot validation remains in progress.
 
 ## Product direction
 
@@ -37,6 +37,9 @@ disk_format = "qcow2"
 # Optional UEFI firmware image:
 # firmware = "firmware/OVMF_CODE.fd"
 machine_type = "q35"
+# QEMU accelerator: tcg (software emulation), kvm (Linux), or whpx (Windows).
+# Defaults to tcg unless explicitly selected.
+# accelerator = "tcg"
 # Optional QEMU CPU model (for example, "max" under TCG):
 # cpu_model = "max"
 # Optional direct Linux kernel boot (use a matching kernel and initrd):
@@ -45,7 +48,11 @@ machine_type = "q35"
 # kernel_cmdline = "console=ttyS0 rdinit=/init"
 ```
 
-When `cpu_model` is supplied, NOVA passes it to QEMU with `-cpu`. Choose a
+The optional `accelerator` setting selects QEMU's `tcg`, `kvm`, or `whpx`
+backend and is passed explicitly with `-accel`; it defaults to `tcg`.
+Selecting `kvm` or `whpx` does not prove the host backend can initialize;
+QEMU reports an error if the requested accelerator is unavailable. When
+`cpu_model` is supplied, NOVA passes it to QEMU with `-cpu`. Choose a
 model supported by the selected QEMU accelerator; `max` is useful for a
 feature-rich TCG test guest. When `kernel` is supplied, NOVA passes it to QEMU with `-kernel`; optional
 `initrd` and `kernel_cmdline` values become `-initrd` and `-append`.
