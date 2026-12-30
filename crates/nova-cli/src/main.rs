@@ -190,7 +190,7 @@ fn qemu_check(executable: &str, accelerator: QemuAccelerator) -> Result<(), Stri
     let input = child.stdin.take().ok_or("could not open QMP input")?;
     let mut input = std::io::BufWriter::new(input);
     input
-        .write_all(b"{\\"execute\\":\\"qmp_capabilities\\"}\\n{\\"execute\\":\\"quit\\"}\\n")
+        .write_all(b"{\\\"execute\\\":\\\"qmp_capabilities\\\"}\\n{\\\"execute\\\":\\\"quit\\\"}\\n")
         .and_then(|_| input.flush())
         .map_err(|error| format!("could not send QMP shutdown commands: {error}"))?;
     drop(input);
