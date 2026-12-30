@@ -68,8 +68,22 @@ jobs:
             echo "The GitHub-hosted runner does not have a preinstalled Linux kernel under /boot." >&2
             exit 1
           fi
-          timeout 8m sudo apt-get update -o Acquire::Retries=3 -o Acquire::http::Timeout=30
-          timeout 12m sudo DEBIAN_FRONTEND=noninteractive apt-get install -y qemu-system-x86 qemu-utils busybox-static cpio
+
+          if ! command -v qemu-system-x86_64 >/dev/null 2>&1 \
+            || ! command -v qemu-img >/dev/null 2>&1 \
+            || [[ ! -x /bin/busybox ]] \
+            || ! command -v cpio >/dev/null 2>&1; then
+            echo "Installing only the QEMU, BusyBox and initramfs tools required by the smoke test."
+            timeout 8m sudo apt-get update -o Acquire::Retries=3 -o Acquire::http::Timeout=30
+            timeout 12m sudo DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends -y qemu-system-x86 qemu-utils busybox-static cpio
+          else
+            echo "Required QEMU and guest tools are already available on the runner."
+          fi
+
+          qemu-system-x86_64 --version
+          qemu-img --version
+          /bin/busybox --help >/dev/null
+          cpio --version | head -n 1
 
       - name: Build NOVA CLI
         run: cargo build -p nova-cli --release
