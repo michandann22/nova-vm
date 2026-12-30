@@ -220,7 +220,7 @@ vcpu_count = 2
     #[test]
     fn parses_qemu_boot_settings() {
         let config = format!(
-            "{VALID_CONFIG}\nqemu_executable = \"qemu-system-x86_64\"\ndisk_image = \"guest.qcow2\"\ndisk_format = \"qcow2\"\nfirmware = \"OVMF_CODE.fd\"\nmachine_type = \"q35\"\n"
+            "{VALID_CONFIG}\nqemu_executable = \"qemu-system-x86_64\"\ndisk_image = \"guest.qcow2\"\ndisk_format = \"qcow2\"\nfirmware = \"OVMF_CODE.fd\"\nmachine_type = \"q35\"\ncpu_model = \"max\"\n"
         );
         let (_, parsed) = parse_config(&config).expect("boot settings should parse");
         assert_eq!(
