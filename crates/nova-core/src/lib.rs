@@ -122,13 +122,16 @@ fn probe_kvm() -> AccelerationProbe {
 fn probe_whpx() -> AccelerationProbe {
     use std::process::Command;
 
-    let script = "(Get-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform -ErrorAction Stop).State";
+    let script =
+        "(Get-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform -ErrorAction Stop).State";
     match Command::new("powershell")
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
         .output()
     {
         Ok(output) if output.status.success() => {
-            let state = String::from_utf8_lossy(&output.stdout).trim().to_ascii_lowercase();
+            let state = String::from_utf8_lossy(&output.stdout)
+                .trim()
+                .to_ascii_lowercase();
             if state.contains("enabled") {
                 AccelerationProbe {
                     backend: Acceleration::Whpx,
@@ -145,19 +148,27 @@ fn probe_whpx() -> AccelerationProbe {
                 AccelerationProbe {
                     backend: Acceleration::Whpx,
                     status: ProbeStatus::Unknown,
-                    details: format!("Windows returned an unrecognized HypervisorPlatform state: {state}"),
+                    details: format!(
+                        "Windows returned an unrecognized HypervisorPlatform state: {state}"
+                    ),
                 }
             }
         }
         Ok(output) => AccelerationProbe {
             backend: Acceleration::Whpx,
             status: ProbeStatus::Unknown,
-            details: format!("Could not query Windows Hypervisor Platform (exit {}): {}", output.status, String::from_utf8_lossy(&output.stderr).trim()),
+            details: format!(
+                "Could not query Windows Hypervisor Platform (exit {}): {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            ),
         },
         Err(error) => AccelerationProbe {
             backend: Acceleration::Whpx,
             status: ProbeStatus::Unknown,
-            details: format!("Could not launch PowerShell to query Windows Hypervisor Platform: {error}"),
+            details: format!(
+                "Could not launch PowerShell to query Windows Hypervisor Platform: {error}"
+            ),
         },
     }
 }
@@ -248,7 +259,11 @@ mod tests {
     fn acceleration_probe_returns_a_clear_status() {
         let probe = probe_hardware_acceleration();
         assert!(!probe.details.is_empty());
-        assert_ne!(probe.status, ProbeStatus::NotProbed, "desktop probe should run");
+        assert_ne!(
+            probe.status,
+            ProbeStatus::NotProbed,
+            "desktop probe should run"
+        );
     }
 
     #[test]
@@ -267,6 +282,9 @@ mod tests {
     fn rejects_too_little_memory() {
         let mut spec = sample();
         spec.memory_mib = 64;
-        assert!(matches!(spec.validate(), Err(ValidationError::MemoryOutOfRange { .. })));
+        assert!(matches!(
+            spec.validate(),
+            Err(ValidationError::MemoryOutOfRange { .. })
+        ));
     }
 }
