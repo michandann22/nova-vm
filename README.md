@@ -9,12 +9,12 @@ A cross-platform hybrid virtualization platform: full-system virtual machines pl
 - **System VM:** QEMU-backed full-system virtualization, using host acceleration where supported.
 - **Application runtime:** Wasmtime-backed WebAssembly/WASI workloads.
 - **Control plane:** Rust library and CLI with a backend-neutral VM model.
-- **Platforms:** Windows, Linux, and macOS desktop hosts, plus a dedicated Android version of NOVA VM. Android is a first-class product target with its own app and integration path, not an afterthought.
-- **Builds:** independent GitHub Actions workflows: Windows/Linux in the main CI pipeline and macOS in its own workflow.
+- **Platforms:** Windows and Linux desktop hosts, plus a dedicated Android version of NOVA VM. Android is a first-class product target with its own app and integration path, not an afterthought.
+- **Builds:** GitHub Actions CI targets Windows and Linux. macOS is not currently a supported development or release target.
 
 ## Reality of cross-platform support
 
-A single binary cannot provide identical hardware virtualization on every host. KVM, WHPX, and Apple's Hypervisor.framework have different APIs, permissions, CPU-architecture constraints, and device support. Android generally cannot expose a desktop-equivalent hypervisor API to ordinary apps. The initial Android milestone should be a management client and/or software-emulation prototype, not a promise of accelerated full-system virtualization.
+A single binary cannot provide identical hardware virtualization on every host. KVM (Linux) and WHPX (Windows) have different APIs, permissions, CPU-architecture constraints, and device support. Android generally cannot expose a desktop-equivalent hypervisor API to ordinary apps. The initial Android milestone should be a management client and/or software-emulation prototype, not a promise of accelerated full-system virtualization.
 
 ## Repository layout
 
@@ -26,7 +26,6 @@ docs/
   architecture.md  Architecture decisions and milestones
 .github/workflows/
   ci.yml           Windows/Linux build and test
-  macos.yml        Independent macOS build and test
 ```
 
 ## Build locally
@@ -43,9 +42,9 @@ cargo run -p nova-cli -- validate examples/minimal-vm.toml
 
 ## Roadmap
 
-1. **Foundation:** shared model, config validation, CLI, CI.
+1. **Foundation:** shared model, config validation, CLI, Windows/Linux CI.
 2. **Application runtime:** integrate Wasmtime and WASI permissions.
-3. **System VM adapter:** launch/manage QEMU, detect KVM/WHPX/HVF, expose capabilities.
+3. **System VM adapter:** launch/manage QEMU, detect KVM/WHPX, expose capabilities.
 4. **Devices and lifecycle:** disk, network, display, snapshots, guest agent.
 5. **Desktop UI:** Tauri frontend over a local authenticated service.
 6. **Android version:** build a dedicated Android app and management experience; evaluate on-device application workloads, NDK-compatible emulation, remote VM management, and device/kernel restrictions. Define clearly which features run locally and which connect to a VM host.
