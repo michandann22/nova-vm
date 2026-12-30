@@ -88,7 +88,11 @@ impl QemuLaunchPlan {
                 "machine type must not be empty".into(),
             ));
         }
-        if boot.cpu_model.as_ref().is_some_and(|cpu| cpu.trim().is_empty()) {
+        if boot
+            .cpu_model
+            .as_ref()
+            .is_some_and(|cpu| cpu.trim().is_empty())
+        {
             return Err(QemuPlanError::InvalidBootConfig(
                 "CPU model must not be empty when supplied".into(),
             ));
@@ -340,12 +344,9 @@ mod tests {
     fn adds_explicit_cpu_model_when_configured() {
         let mut boot = boot_config();
         boot.cpu_model = Some("max".into());
-        let plan = QemuLaunchPlan::from_spec_with_boot_config(
-            &system_vm(),
-            "qemu-system-x86_64",
-            &boot,
-        )
-        .expect("valid CPU model should be accepted");
+        let plan =
+            QemuLaunchPlan::from_spec_with_boot_config(&system_vm(), "qemu-system-x86_64", &boot)
+                .expect("valid CPU model should be accepted");
         assert!(plan.args.windows(2).any(|pair| pair == ["-cpu", "max"]));
     }
 
