@@ -77,6 +77,10 @@ jobs:
             echo "No Linux kernel image found under /boot" >&2
             exit 1
           fi
+          sudo cp "$kernel" "$RUNNER_TEMP/nova-vmlinuz"
+          sudo chown "$USER:$USER" "$RUNNER_TEMP/nova-vmlinuz"
+          chmod 644 "$RUNNER_TEMP/nova-vmlinuz"
+          kernel="$RUNNER_TEMP/nova-vmlinuz"
           rootfs="$RUNNER_TEMP/nova-initramfs"
           mkdir -p "$rootfs"/{bin,dev,proc,sys}
           sudo mknod "$rootfs/dev/console" c 5 1
