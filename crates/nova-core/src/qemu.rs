@@ -97,12 +97,20 @@ impl QemuLaunchPlan {
             ));
         }
 
-        if boot.kernel.as_ref().is_some_and(|path| path.as_os_str().is_empty()) {
+        if boot
+            .kernel
+            .as_ref()
+            .is_some_and(|path| path.as_os_str().is_empty())
+        {
             return Err(QemuPlanError::InvalidBootConfig(
                 "kernel path must not be empty when supplied".into(),
             ));
         }
-        if boot.initrd.as_ref().is_some_and(|path| path.as_os_str().is_empty()) {
+        if boot
+            .initrd
+            .as_ref()
+            .is_some_and(|path| path.as_os_str().is_empty())
+        {
             return Err(QemuPlanError::InvalidBootConfig(
                 "initrd path must not be empty when supplied".into(),
             ));
@@ -298,15 +306,24 @@ mod tests {
         boot.kernel = Some("vmlinuz".into());
         boot.initrd = Some("initramfs.cpio.gz".into());
         boot.kernel_cmdline = Some("console=ttyS0 rdinit=/init".into());
-        let plan = QemuLaunchPlan::from_spec_with_boot_config(
-            &system_vm(),
-            "qemu-system-x86_64",
-            &boot,
-        )
-        .expect("valid kernel boot configuration should produce a plan");
-        assert!(plan.args.windows(2).any(|pair| pair == ["-kernel", "vmlinuz"]));
-        assert!(plan.args.windows(2).any(|pair| pair == ["-initrd", "initramfs.cpio.gz"]));
-        assert!(plan.args.windows(2).any(|pair| pair == ["-append", "console=ttyS0 rdinit=/init"]));
+        let plan =
+            QemuLaunchPlan::from_spec_with_boot_config(&system_vm(), "qemu-system-x86_64", &boot)
+                .expect("valid kernel boot configuration should produce a plan");
+        assert!(
+            plan.args
+                .windows(2)
+                .any(|pair| pair == ["-kernel", "vmlinuz"])
+        );
+        assert!(
+            plan.args
+                .windows(2)
+                .any(|pair| pair == ["-initrd", "initramfs.cpio.gz"])
+        );
+        assert!(
+            plan.args
+                .windows(2)
+                .any(|pair| pair == ["-append", "console=ttyS0 rdinit=/init"])
+        );
     }
 
     #[test]
