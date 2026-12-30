@@ -195,7 +195,23 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
       - name: Install stable Rust
-        uses: dtolnay/rust-toolchain@stable
+        shell: pwsh
+        run: |
+          $rustup = Join-Path $env:RUNNER_TEMP "rustup-init.exe"
+          Invoke-WebRequest -Uri "https://win.rustup.rs/x86_64" -OutFile $rustup
+          & $rustup -y --profile minimal --default-toolchain stable
+          if ($LASTEXITCODE -ne 0) {
+            throw "rustup installation failed with exit code $LASTEXITCODE"
+          }
+          $cargoBin = Join-Path $env:USERPROFILE ".cargo\\bin"
+          Add-Content -Path $env:GITHUB_PATH -Value $cargoBin
+          $env:PATH = "$cargoBin;$env:PATH"
+          rustup component add rustfmt clippy
+          if ($LASTEXITCODE -ne 0) {
+            throw "Installing Rust components failed with exit code $LASTEXITCODE"
+          }
+          rustc --version
+          cargo --version
       - name: Verify Windows Hypervisor Platform
         shell: pwsh
         run: |
