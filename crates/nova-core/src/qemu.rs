@@ -6,11 +6,19 @@ use std::process::{Child, Command, ExitStatus};
 use crate::{VmSpec, WorkloadKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum QemuAccelerator { Tcg, Kvm, Whpx }
+pub enum QemuAccelerator {
+    Tcg,
+    Kvm,
+    Whpx,
+}
 
 impl QemuAccelerator {
     pub fn as_str(self) -> &'static str {
-        match self { Self::Tcg => "tcg", Self::Kvm => "kvm", Self::Whpx => "whpx" }
+        match self {
+            Self::Tcg => "tcg",
+            Self::Kvm => "kvm",
+            Self::Whpx => "whpx",
+        }
     }
 }
 
@@ -358,7 +366,9 @@ mod tests {
     fn selects_kvm_acceleration_when_configured() {
         let mut boot = boot_config();
         boot.accelerator = QemuAccelerator::Kvm;
-        let plan = QemuLaunchPlan::from_spec_with_boot_config(&system_vm(), "qemu-system-x86_64", &boot).unwrap();
+        let plan =
+            QemuLaunchPlan::from_spec_with_boot_config(&system_vm(), "qemu-system-x86_64", &boot)
+                .unwrap();
         assert!(plan.args.windows(2).any(|pair| pair == ["-accel", "kvm"]));
     }
 
