@@ -43,14 +43,14 @@ pub struct VmSpec {
     pub name: String,
     pub workload: WorkloadKind,
     pub memory_mib: u32,
-    pub vcpu_count: u8,
+    pub vcpu_count: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ValidationError {
     EmptyName,
     MemoryOutOfRange { supplied: u32, min: u32, max: u32 },
-    CpuCountOutOfRange { supplied: u8, min: u8, max: u8 },
+    CpuCountOutOfRange { supplied: u16, min: u16, max: u16 },
 }
 
 impl fmt::Display for ValidationError {
