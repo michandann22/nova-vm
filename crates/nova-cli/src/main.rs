@@ -249,7 +249,7 @@ vcpu_count = 2
 
     #[test]
     fn rejects_unknown_accelerator_during_validation() {
-        let config = format!("{VALID_CONFIG}\\naccelerator = \\"hyperfast\\"\\n");
+        let config = format!("{VALID_CONFIG}\naccelerator = \"hyperfast\"\n");
         assert!(parse_config(&config).unwrap_err().contains("unsupported accelerator"));
     }
 
