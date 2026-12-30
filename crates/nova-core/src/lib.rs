@@ -15,7 +15,6 @@ pub enum WorkloadKind {
 pub enum HostOs {
     Windows,
     Linux,
-    MacOs,
     Android,
     Unknown,
 }
@@ -27,6 +26,28 @@ pub enum Acceleration {
     HypervisorFramework,
     SoftwareEmulation,
     Unavailable,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostInfo {
+    pub host_os: HostOs,
+    pub host_arch: String,
+}
+
+/// Detect host identity using Rust's compile-time target constants.
+/// This intentionally does not claim that a hypervisor or runtime is installed.
+pub fn detect_host_info() -> HostInfo {
+    let host_os = match std::env::consts::OS {
+        "windows" => HostOs::Windows,
+        "linux" => HostOs::Linux,
+        "android" => HostOs::Android,
+        _ => HostOs::Unknown,
+    };
+
+    HostInfo {
+        host_os,
+        host_arch: std::env::consts::ARCH.to_owned(),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
