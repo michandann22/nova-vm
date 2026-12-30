@@ -1,7 +1,4 @@
 //! Shared, backend-neutral NOVA VM domain model.
-//!
-//! This crate deliberately does not perform virtualization yet. Platform-specific
-//! adapters will implement the traits introduced here in later milestones.
 
 use std::fmt;
 
@@ -23,9 +20,18 @@ pub enum HostOs {
 pub enum Acceleration {
     Kvm,
     Whpx,
-    HypervisorFramework,
     SoftwareEmulation,
     Unavailable,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProbeStatus {
+    Available,
+    Unavailable,
+    Inaccessible,
+    NotProbed,
+    Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,8 +40,13 @@ pub struct HostInfo {
     pub host_arch: String,
 }
 
-/// Detect host identity using Rust's compile-time target constants.
-/// This intentionally does not claim that a hypervisor or runtime is installed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccelerationProbe {
+    pub backend: Acceleration,
+    pub status: ProbeStatus,
+    pub details: String,
+}
+
 pub fn detect_host_info() -> HostInfo {
     let host_os = match std::env::consts::OS {
         "windows" => HostOs::Windows,
@@ -50,13 +61,105 @@ pub fn detect_host_info() -> HostInfo {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HostCapabilities {
-    pub host_os: HostOs,
-    pub host_arch: String,
-    pub acceleration: Acceleration,
-    pub can_run_system_vm: bool,
-    pub can_run_wasm: bool,
+/// Probe only for an accessible host interface. This does not guarantee that a
+/// VM can boot: CPU, kernel, firmware, device-model and backend checks remain.
+pub fn probe_hardware_acceleration() -> AccelerationProbe {
+    #[cfg(target_os = "windows")]
+    {
+        return probe_whpx();
+    }
+    #[cfg(target_os = "linux")]
+    {
+        return probe_kvm();
+    }
+    #[cfg(target_os = "android")]
+    {
+        return AccelerationProbe {
+            backend: Acceleration::Unknown,
+            status: ProbeStatus::NotProbed,
+            details: "Android device/kernel hypervisor support requires a dedicated probe; desktop KVM assumptions are not applied.".into(),
+        };
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "android")))]
+    {
+        AccelerationProbe {
+            backend: Acceleration::Unknown,
+            status: ProbeStatus::Unknown,
+            details: "No acceleration probe is implemented for this host.".into(),
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn probe_kvm() -> AccelerationProbe {
+    use std::fs::OpenOptions;
+
+    match OpenOptions::new().read(true).write(true).open("/dev/kvm") {
+        Ok(_) => AccelerationProbe {
+            backend: Acceleration::Kvm,
+            status: ProbeStatus::Available,
+            details: "/dev/kvm is present and accessible to this process. KVM API and VM creation have not yet been tested.".into(),
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => AccelerationProbe {
+            backend: Acceleration::Kvm,
+            status: ProbeStatus::Unavailable,
+            details: "/dev/kvm was not found.".into(),
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => AccelerationProbe {
+            backend: Acceleration::Kvm,
+            status: ProbeStatus::Inaccessible,
+            details: format!("/dev/kvm exists or is addressable but access was denied: {error}"),
+        },
+        Err(error) => AccelerationProbe {
+            backend: Acceleration::Kvm,
+            status: ProbeStatus::Unknown,
+            details: format!("Could not inspect /dev/kvm: {error}"),
+        },
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn probe_whpx() -> AccelerationProbe {
+    use std::process::Command;
+
+    let script = "(Get-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform -ErrorAction Stop).State";
+    match Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .output()
+    {
+        Ok(output) if output.status.success() => {
+            let state = String::from_utf8_lossy(&output.stdout).trim().to_ascii_lowercase();
+            if state.contains("enabled") {
+                AccelerationProbe {
+                    backend: Acceleration::Whpx,
+                    status: ProbeStatus::Available,
+                    details: "Windows Hypervisor Platform optional feature is enabled. Runtime initialization has not yet been tested.".into(),
+                }
+            } else if state.contains("disabled") {
+                AccelerationProbe {
+                    backend: Acceleration::Whpx,
+                    status: ProbeStatus::Unavailable,
+                    details: "Windows Hypervisor Platform optional feature is disabled.".into(),
+                }
+            } else {
+                AccelerationProbe {
+                    backend: Acceleration::Whpx,
+                    status: ProbeStatus::Unknown,
+                    details: format!("Windows returned an unrecognized HypervisorPlatform state: {state}"),
+                }
+            }
+        }
+        Ok(output) => AccelerationProbe {
+            backend: Acceleration::Whpx,
+            status: ProbeStatus::Unknown,
+            details: format!("Could not query Windows Hypervisor Platform (exit {}): {}", output.status, String::from_utf8_lossy(&output.stderr).trim()),
+        },
+        Err(error) => AccelerationProbe {
+            backend: Acceleration::Whpx,
+            status: ProbeStatus::Unknown,
+            details: format!("Could not launch PowerShell to query Windows Hypervisor Platform: {error}"),
+        },
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,7 +194,6 @@ impl fmt::Display for ValidationError {
 impl std::error::Error for ValidationError {}
 
 impl VmSpec {
-    /// Validate conservative starter limits. Backend-specific limits are checked later.
     pub fn validate(&self) -> Result<(), ValidationError> {
         if self.name.trim().is_empty() {
             return Err(ValidationError::EmptyName);
@@ -114,12 +216,10 @@ impl VmSpec {
     }
 }
 
-/// Adapter boundary for future full-system engines (QEMU/KVM/WHPX/HVF).
 pub trait SystemVmBackend {
-    fn capabilities(&self) -> HostCapabilities;
+    fn capabilities(&self) -> AccelerationProbe;
 }
 
-/// Adapter boundary for future Wasmtime/WASI application execution.
 pub trait ApplicationRuntime {
     fn runtime_name(&self) -> &'static str;
 }
@@ -138,6 +238,20 @@ mod tests {
     }
 
     #[test]
+    fn host_identity_contains_supported_architecture() {
+        let host = detect_host_info();
+        assert!(!host.host_arch.is_empty());
+        assert_ne!(host.host_os, HostOs::Unknown);
+    }
+
+    #[test]
+    fn acceleration_probe_returns_a_clear_status() {
+        let probe = probe_hardware_acceleration();
+        assert!(!probe.details.is_empty());
+        assert_ne!(probe.status, ProbeStatus::NotProbed, "desktop probe should run");
+    }
+
+    #[test]
     fn accepts_valid_spec() {
         assert!(sample().validate().is_ok());
     }
@@ -153,9 +267,6 @@ mod tests {
     fn rejects_too_little_memory() {
         let mut spec = sample();
         spec.memory_mib = 64;
-        assert!(matches!(
-            spec.validate(),
-            Err(ValidationError::MemoryOutOfRange { .. })
-        ));
+        assert!(matches!(spec.validate(), Err(ValidationError::MemoryOutOfRange { .. })));
     }
 }
