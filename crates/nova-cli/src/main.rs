@@ -1,7 +1,6 @@
 use nova_core::{
     QemuAccelerator, QemuBootConfig, QemuDiskFormat, QemuLaunchPlan, QemuProcess, VmSpec,
-    WorkloadKind,
-    detect_host_info, probe_hardware_acceleration,
+    WorkloadKind, detect_host_info, probe_hardware_acceleration,
 };
 use serde::Deserialize;
 use std::path::Path;
@@ -126,7 +125,9 @@ fn parse_accelerator(value: Option<&str>) -> Result<QemuAccelerator, String> {
         "tcg" => Ok(QemuAccelerator::Tcg),
         "kvm" => Ok(QemuAccelerator::Kvm),
         "whpx" => Ok(QemuAccelerator::Whpx),
-        other => Err(format!("unsupported accelerator: {other} (use tcg, kvm, or whpx)")),
+        other => Err(format!(
+            "unsupported accelerator: {other} (use tcg, kvm, or whpx)"
+        )),
     }
 }
 
@@ -250,13 +251,20 @@ vcpu_count = 2
     #[test]
     fn rejects_unknown_accelerator_during_validation() {
         let config = format!("{VALID_CONFIG}\naccelerator = \"hyperfast\"\n");
-        assert!(parse_config(&config).unwrap_err().contains("unsupported accelerator"));
+        assert!(
+            parse_config(&config)
+                .unwrap_err()
+                .contains("unsupported accelerator")
+        );
     }
 
     #[test]
     fn defaults_accelerator_to_tcg() {
         let (_, parsed) = parse_config(VALID_CONFIG).unwrap();
-        assert_eq!(parse_accelerator(parsed.accelerator.as_deref()).unwrap(), QemuAccelerator::Tcg);
+        assert_eq!(
+            parse_accelerator(parsed.accelerator.as_deref()).unwrap(),
+            QemuAccelerator::Tcg
+        );
     }
 
     #[test]
