@@ -1,5 +1,3 @@
-pub mod qemu;
-
 //! Shared, backend-neutral NOVA VM domain model.
 
 pub mod qemu;
