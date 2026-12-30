@@ -162,3 +162,53 @@ jobs:
           EOF
           timeout 60s target/release/nova-cli launch "$RUNNER_TEMP/nova-guest.toml" 2>&1 | tee "$RUNNER_TEMP/nova-guest.log"
           grep -q "NOVA_GUEST_BOOT_OK" "$RUNNER_TEMP/nova-guest.log"
+
+  kvm-runtime:
+    name: Linux KVM runtime validation
+    if: vars.NOVA_KVM_RUNNER_ENABLED == 'true'
+    runs-on: [self-hosted, linux, kvm]
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Verify KVM device access
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          test -r /dev/kvm
+          test -w /dev/kvm
+          echo "KVM device is present and accessible."
+      - name: Inspect QEMU accelerator capabilities
+        run: qemu-system-x86_64 --version && cargo run -p nova-cli --release -- qemu-info qemu-system-x86_64
+      - name: Validate KVM runtime initialization
+        run: cargo run -p nova-cli --release -- qemu-check qemu-system-x86_64 kvm
+
+  whpx-runtime:
+    name: Windows WHPX runtime validation
+    if: vars.NOVA_WHPX_RUNNER_ENABLED == 'true'
+    runs-on: [self-hosted, windows, whpx]
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Verify Windows Hypervisor Platform
+        shell: pwsh
+        run: |
+          $feature = Get-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform
+          Write-Host "HypervisorPlatform state: $($feature.State)"
+          if ($feature.State -ne "Enabled") {
+            throw "Windows Hypervisor Platform is not enabled on this runner."
+          }
+      - name: Inspect QEMU accelerator capabilities
+        shell: pwsh
+        run: |
+          qemu-system-x86_64.exe --version
+          cargo run -p nova-cli --release -- qemu-info qemu-system-x86_64.exe
+      - name: Validate WHPX runtime initialization
+        shell: pwsh
+        run: cargo run -p nova-cli --release -- qemu-check qemu-system-x86_64.exe whpx
