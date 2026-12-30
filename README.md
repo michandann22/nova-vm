@@ -82,6 +82,30 @@ nova launch examples/minimal-vm.toml
 
 The disk image and optional firmware file must already exist. QEMU must be installed and discoverable at the configured executable path or through `PATH`. The launch command attaches the disk as a virtio drive, uses serial stdio, and waits for the QEMU process to exit. It does not download guest images or firmware, create disks, configure networking, or guarantee that the selected firmware and machine type can boot the guest. Do not use untrusted disk images without an appropriate isolation and security policy.
 
+
+## Dedicated hardware-acceleration CI runners
+
+GitHub-hosted runners may not expose nested virtualization, so the ordinary
+Linux smoke test deliberately skips KVM when `/dev/kvm` is unavailable.
+WHPX likewise requires a Windows host with the Windows Hypervisor Platform
+feature enabled and a QEMU build compiled with WHPX support. The dedicated
+runtime jobs below run only when explicitly enabled and are intended for
+appropriately configured self-hosted machines.
+
+To enable them, configure repository Actions variables:
+
+- `NOVA_KVM_RUNNER_ENABLED=true` for a self-hosted Linux runner labelled
+  `self-hosted`, `linux`, and `kvm`. The runner must expose a readable and
+  writable `/dev/kvm`, and have a QEMU x86_64 build with KVM support on PATH.
+- `NOVA_WHPX_RUNNER_ENABLED=true` for a self-hosted Windows runner labelled
+  `self-hosted`, `windows`, and `whpx`. Enable Windows Hypervisor Platform,
+  reboot the host, and put a QEMU x86_64 build with WHPX support on PATH.
+
+Both jobs fail if the required host interface or QEMU backend cannot actually
+initialize. They do not silently convert a failed runtime check into a skip.
+The existing GitHub-hosted jobs continue to test portable TCG and Linux guest
+boot independently.
+
 ## Repository layout
 
 ```text
