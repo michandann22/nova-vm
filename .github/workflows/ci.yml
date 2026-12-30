@@ -49,3 +49,73 @@ jobs:
           path: target/release/nova-cli*
           if-no-files-found: error
           retention-days: 14
+
+  qemu-guest-smoke:
+    name: Linux guest boot smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install Rust and QEMU tools
+        uses: dtolnay/rust-toolchain@stable
+      - name: Install QEMU and static BusyBox
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils busybox-static
+
+      - name: Build NOVA CLI
+        run: cargo build -p nova-cli --release
+
+      - name: Prepare a tiny Linux initramfs and guest disk
+        id: guest
+        shell: bash
+        run: |
+          set -euo pipefail
+          kernel="$(find /boot -maxdepth 1 -type f -name 'vmlinuz-*' | sort -V | tail -n 1)"
+          if [[ -z "$kernel" ]]; then
+            echo "No Linux kernel image found under /boot" >&2
+            exit 1
+          fi
+          rootfs="$RUNNER_TEMP/nova-initramfs"
+          mkdir -p "$rootfs"/{bin,dev,proc,sys}
+          cp /bin/busybox "$rootfs/bin/busybox"
+          ln -s busybox "$rootfs/bin/sh"
+          ln -s busybox "$rootfs/bin/mount"
+          ln -s busybox "$rootfs/bin/poweroff"
+          cat > "$rootfs/init" <<'INIT'
+          #!/bin/sh
+          mount -t proc proc /proc
+          mount -t sysfs sysfs /sys
+          echo NOVA_GUEST_BOOT_OK
+          poweroff -f
+          sleep 5
+          INIT
+          chmod +x "$rootfs/init"
+          (cd "$rootfs" && find . -print0 | cpio --null -o --format=newc | gzip -9) > "$RUNNER_TEMP/nova-initramfs.cpio.gz"
+          qemu-img create -f qcow2 "$RUNNER_TEMP/nova-guest.qcow2" 32M
+          {
+            echo "kernel=$kernel"
+            echo "initrd=$RUNNER_TEMP/nova-initramfs.cpio.gz"
+            echo "disk=$RUNNER_TEMP/nova-guest.qcow2"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Boot Linux guest through NOVA CLI
+        shell: bash
+        run: |
+          set -o pipefail
+          cat > "$RUNNER_TEMP/nova-guest.toml" <<EOF
+          name = "nova-ci-guest"
+          workload = "system_vm"
+          memory_mib = 512
+          vcpu_count = 1
+          qemu_executable = "qemu-system-x86_64"
+          disk_image = "$RUNNER_TEMP/nova-guest.qcow2"
+          disk_format = "qcow2"
+          machine_type = "q35"
+          kernel = "${{ steps.guest.outputs.kernel }}"
+          initrd = "${{ steps.guest.outputs.initrd }}"
+          kernel_cmdline = "console=ttyS0 rdinit=/init panic=-1"
+          EOF
+          timeout 60s target/release/nova-cli launch "$RUNNER_TEMP/nova-guest.toml" 2>&1 | tee "$RUNNER_TEMP/nova-guest.log"
+          grep -q "NOVA_GUEST_BOOT_OK" "$RUNNER_TEMP/nova-guest.log"
