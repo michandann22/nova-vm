@@ -37,13 +37,17 @@ disk_format = "qcow2"
 # Optional UEFI firmware image:
 # firmware = "firmware/OVMF_CODE.fd"
 machine_type = "q35"
+# Optional QEMU CPU model (for example, "max" under TCG):
+# cpu_model = "max"
 # Optional direct Linux kernel boot (use a matching kernel and initrd):
 # kernel = "boot/vmlinuz"
 # initrd = "boot/initramfs.cpio.gz"
 # kernel_cmdline = "console=ttyS0 rdinit=/init"
 ```
 
-When `kernel` is supplied, NOVA passes it to QEMU with `-kernel`; optional
+When `cpu_model` is supplied, NOVA passes it to QEMU with `-cpu`. Choose a
+model supported by the selected QEMU accelerator; `max` is useful for a
+feature-rich TCG test guest. When `kernel` is supplied, NOVA passes it to QEMU with `-kernel`; optional
 `initrd` and `kernel_cmdline` values become `-initrd` and `-append`.
 An initrd or kernel command line requires a kernel. This direct-boot path is
 useful for controlled Linux boot tests and does not replace firmware-based
