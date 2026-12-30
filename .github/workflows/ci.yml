@@ -91,6 +91,17 @@ jobs:
       - name: Inspect QEMU accelerator capabilities
         run: target/release/nova-cli qemu-info qemu-system-x86_64
 
+      - name: Validate QEMU TCG runtime initialization
+        run: target/release/nova-cli qemu-check qemu-system-x86_64 tcg
+
+      - name: Validate QEMU KVM runtime when available
+        shell: bash
+        run: |
+          if [[ -c /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
+            target/release/nova-cli qemu-check qemu-system-x86_64 kvm
+          else
+            echo "SKIP: /dev/kvm is absent or inaccessible on this GitHub-hosted runner."
+          fi
       - name: Prepare a tiny Linux initramfs and guest disk
         id: guest
         shell: bash
