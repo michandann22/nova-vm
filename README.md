@@ -36,19 +36,19 @@ Install stable Rust using <https://rustup.rs/>. Windows-first setup and WHPX pre
 cargo fmt --all --check
 cargo test --workspace
 cargo build --workspace --release
-cargo run -p nova-cli -- info
+cargo run -p nova-cli -- info\ncargo run -p nova-cli -- host
 cargo run -p nova-cli -- validate examples/minimal-vm.toml
 ```
 
 ## Roadmap
 
-1. **Foundation:** shared model, config validation, CLI, Windows/Linux CI.
-2. **Application runtime:** integrate Wasmtime and WASI permissions.
-3. **System VM adapter:** launch/manage QEMU, detect KVM/WHPX, expose capabilities.
-4. **Devices and lifecycle:** disk, network, display, snapshots, guest agent.
-5. **Desktop UI:** Tauri frontend over a local authenticated service.
-6. **Android version:** build a dedicated Android app and management experience; evaluate on-device application workloads, NDK-compatible emulation, remote VM management, and device/kernel restrictions. Define clearly which features run locally and which connect to a VM host.
-7. **Hardening:** threat model, sandbox boundaries, fuzzing, signing, reproducible releases.
+1. **Foundation:** shared model, config validation, CLI, Windows/Linux CI.\n2. **Host identity:** detect Windows, Linux, and Android host OS and CPU architecture. Hardware acceleration probing and backend availability remain separate follow-up work.
+3. **Application runtime:** integrate Wasmtime and WASI permissions.
+4. **System VM adapter:** launch/manage QEMU, detect KVM/WHPX, expose capabilities.
+5. **Devices and lifecycle:** disk, network, display, snapshots, guest agent.
+6. **Desktop UI:** Tauri frontend over a local authenticated service.
+7. **Android version:** build a dedicated Android app and management experience; evaluate on-device application workloads, NDK-compatible emulation, remote VM management, and device/kernel restrictions. Define clearly which features run locally and which connect to a VM host.
+8. **Hardening:** threat model, sandbox boundaries, fuzzing, signing, reproducible releases.
 
 ## Security
 
