@@ -32,13 +32,13 @@ fn main() {
 }
 
 fn validate_config(path: &str) -> Result<(), String> {
-    let content = std::fs::read_to_string(path)
-        .map_err(|e| format!("cannot read {path}: {e}"))?;
+    let content = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?;
 
     // Minimal starter parser for a deliberately tiny TOML subset.
     // Replace with a maintained TOML parser before accepting untrusted configs.
     let get = |key: &str| -> Result<String, String> {
-        content.lines()
+        content
+            .lines()
             .map(str::trim)
             .find_map(|line| line.strip_prefix(&format!("{key} = ")))
             .map(|v| v.trim_matches('"').to_string())
@@ -46,15 +46,24 @@ fn validate_config(path: &str) -> Result<(), String> {
     };
 
     let name = get("name")?;
-    let memory_mib = get("memory_mib")?.parse::<u32>().map_err(|e| e.to_string())?;
-    let vcpu_count = get("vcpu_count")?.parse::<u8>().map_err(|e| e.to_string())?;
+    let memory_mib = get("memory_mib")?
+        .parse::<u32>()
+        .map_err(|e| e.to_string())?;
+    let vcpu_count = get("vcpu_count")?
+        .parse::<u8>()
+        .map_err(|e| e.to_string())?;
     let workload = match get("workload")?.as_str() {
         "system_vm" => WorkloadKind::SystemVm,
         "wasm_application" => WorkloadKind::WasmApplication,
         other => return Err(format!("unknown workload: {other}")),
     };
 
-    VmSpec { name, workload, memory_mib, vcpu_count }
-        .validate()
-        .map_err(|e| e.to_string())
+    VmSpec {
+        name,
+        workload,
+        memory_mib,
+        vcpu_count,
+    }
+    .validate()
+    .map_err(|e| e.to_string())
 }
