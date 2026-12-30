@@ -68,6 +68,21 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        Some("qemu-check") => {
+            let (Some(executable), Some(accelerator)) = (args.next(), args.next()) else {
+                eprintln!("usage: nova qemu-check <qemu_executable> <tcg|kvm|whpx>");
+                std::process::exit(2);
+            };
+            match parse_accelerator(Some(&accelerator))
+                .and_then(|backend| qemu_check(&executable, backend))
+            {
+                Ok(()) => println!("QEMU successfully initialized the {accelerator} accelerator."),
+                Err(error) => {
+                    eprintln!("QEMU could not initialize {accelerator}: {error}");
+                    std::process::exit(1);
+                }
+            }
+        }
         Some("info") => {
             println!("NOVA VM {}", env!("CARGO_PKG_VERSION"));
             println!("Hybrid virtualization foundation");
@@ -110,6 +125,7 @@ fn main() {
             println!("  nova info");
             println!("  nova host");
             println!("  nova qemu-info <qemu_executable>");
+            println!("  nova qemu-check <qemu_executable> <tcg|kvm|whpx>");
             println!("  nova validate <config.toml>");
             println!("  nova launch <config.toml>");
         }
@@ -157,6 +173,37 @@ fn qemu_info(executable: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Start a minimal paused QEMU machine, negotiate QMP, then ask it to quit.
+/// Success proves the selected accelerator initialized, not that a guest can boot.
+fn qemu_check(executable: &str, accelerator: QemuAccelerator) -> Result<(), String> {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let mut child = std::process::Command::new(executable)
+        .args(["-machine", "none", "-accel", accelerator.as_str(), "-nodefaults", "-display", "none", "-S", "-monitor", "none", "-serial", "none", "-qmp", "stdio"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("failed to start {executable}: {error}"))?;
+
+    let input = child.stdin.take().ok_or("could not open QMP input")?;
+    let mut input = std::io::BufWriter::new(input);
+    input
+        .write_all(b"{\\"execute\\":\\"qmp_capabilities\\"}\\n{\\"execute\\":\\"quit\\"}\\n")
+        .and_then(|_| input.flush())
+        .map_err(|error| format!("could not send QMP shutdown commands: {error}"))?;
+    drop(input);
+
+    let output = child.wait_with_output().map_err(|error| format!("could not wait for QEMU: {error}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        Err(format!("QEMU exited with {}. stderr: {}; QMP: {}", output.status, stderr.trim(), stdout.trim()))
+    }
+}
 fn parse_config(content: &str) -> Result<(VmSpec, FileConfig), String> {
     let config: FileConfig =
         toml::from_str(content).map_err(|error| format!("TOML parse error: {error}"))?;
