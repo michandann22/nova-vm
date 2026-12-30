@@ -1,0 +1,6 @@
+target/
+.env
+*.qcow2
+*.raw
+*.iso
+.DS_Store
