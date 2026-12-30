@@ -2,7 +2,7 @@
 
 A cross-platform hybrid virtualization platform: full-system virtual machines plus a sandboxed application runtime.
 
-> Status: architecture scaffold / early implementation. This repository does **not** yet boot guest operating systems.
+> Status: early implementation. NOVA VM now builds QEMU guest launch plans and exposes a CLI launch command, but a successful real guest boot has not yet been demonstrated in CI.
 
 ## Product direction
 
@@ -22,12 +22,45 @@ Run `nova host` to display the detected host OS, CPU architecture, and the initi
 
 A positive probe is not a guarantee that a VM can boot. NOVA VM still needs to validate the KVM API or initialize WHPX, then integrate a VM execution backend and its device models. The current probe is deliberately read-only and does not change host settings.
 
+## QEMU guest launch
+
+The CLI accepts QEMU executable, disk image, disk format, optional firmware, and machine type settings in a VM TOML file.
+
+```toml
+name = "nova-demo"
+workload = "system_vm"
+memory_mib = 2048
+vcpu_count = 2
+qemu_executable = "qemu-system-x86_64"
+disk_image = "images/nova-demo.qcow2"
+disk_format = "qcow2"
+# Optional UEFI firmware image:
+# firmware = "firmware/OVMF_CODE.fd"
+machine_type = "q35"
+```
+
+Validate the configuration:
+
+```bash
+nova validate examples/minimal-vm.toml
+```
+
+Launch the configured guest:
+
+```bash
+nova launch examples/minimal-vm.toml
+```
+
+The disk image and optional firmware file must already exist. QEMU must be installed and discoverable at the configured executable path or through `PATH`. The launch command attaches the disk as a virtio drive, uses serial stdio, and waits for the QEMU process to exit. It does not download guest images or firmware, create disks, configure networking, or guarantee that the selected firmware and machine type can boot the guest. Do not use untrusted disk images without an appropriate isolation and security policy.
+
 ## Repository layout
 
 ```text
 crates/
-  nova-core/       Shared VM model and host capability probes
-  nova-cli/        Initial command-line interface
+  nova-core/       Shared VM model, host probes, QEMU launch planning
+  nova-cli/        CLI for validation and QEMU guest launch
+examples/
+  minimal-vm.toml  Example system VM configuration
 .github/workflows/
   ci.yml           Windows/Linux build and test
 ```
@@ -50,12 +83,13 @@ cargo run -p nova-cli -- validate examples/minimal-vm.toml
 
 1. **Foundation:** shared model, config validation, CLI, Windows/Linux CI.
 2. **Host identity and capability detection:** identify Windows, Linux, and Android; report conservative WHPX/KVM probe results.
-3. **Application runtime:** integrate Wasmtime and WASI permissions.
-4. **System VM adapter:** integrate QEMU, validate KVM/WHPX initialization, expose usable capabilities.
-5. **Devices and lifecycle:** disk, network, display, snapshots, guest agent.
-6. **Desktop UI:** Tauri frontend over a local authenticated service.
-7. **Android version:** build a dedicated Android app and management experience; evaluate on-device application workloads, NDK-compatible emulation, remote VM management, and device/kernel restrictions.
-8. **Hardening:** threat model, sandbox boundaries, fuzzing, signing, reproducible releases.
+3. **QEMU guest launch path:** configure disk and firmware, build safe arguments, and supervise the QEMU process.
+4. **Backend validation:** validate KVM API or initialize WHPX, then test actual guest boot on supported CI or dedicated hosts.
+5. **Application runtime:** integrate Wasmtime and WASI permissions.
+6. **Devices and lifecycle:** network, display, snapshots, guest agent, and stronger process management.
+7. **Desktop UI:** Tauri frontend over a local authenticated service.
+8. **Android version:** build a dedicated Android app and management experience; evaluate on-device application workloads, NDK-compatible emulation, remote VM management, and device/kernel restrictions.
+9. **Hardening:** threat model, sandbox boundaries, fuzzing, signing, reproducible releases.
 
 ## Security
 
