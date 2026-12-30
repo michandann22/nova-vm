@@ -108,15 +108,21 @@ vcpu_count = 2
     #[test]
     fn rejects_unknown_fields() {
         let config = format!("{VALID_CONFIG}\nunknown_option = true\n");
-        assert!(parse_config(&config).unwrap_err().contains("TOML parse error"));
+        assert!(
+            parse_config(&config)
+                .unwrap_err()
+                .contains("TOML parse error")
+        );
     }
 
     #[test]
     fn rejects_invalid_resource_limits() {
         let config = VALID_CONFIG.replace("memory_mib = 2048", "memory_mib = 64");
-        assert!(parse_config(&config)
-            .unwrap_err()
-            .contains("outside 128..=1048576 MiB"));
+        assert!(
+            parse_config(&config)
+                .unwrap_err()
+                .contains("outside 128..=1048576 MiB")
+        );
     }
 
     #[test]
