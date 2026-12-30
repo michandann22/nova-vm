@@ -122,8 +122,7 @@ fn probe_kvm() -> AccelerationProbe {
 fn probe_whpx() -> AccelerationProbe {
     use std::process::Command;
 
-    let script =
-        "(Get-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform -ErrorAction Stop).State";
+    let script = "(Get-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform -ErrorAction Stop).State";
     match Command::new("powershell")
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
         .output()
