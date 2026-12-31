@@ -549,6 +549,15 @@ fn vm_restart(name: &str) -> Result<String, String> {
         }
     }
 
+    if record.qmp_port.is_none() {
+        let port = reserve_qmp_port()?;
+        record.qmp_port = Some(port);
+        record.launch_args.extend([
+            "-qmp".into(),
+            format!("tcp:127.0.0.1:{port},server=on,wait=off"),
+        ]);
+    }
+
     let mut child = std::process::Command::new(&record.executable)
         .args(&record.launch_args)
         .stdin(std::process::Stdio::null())
@@ -1000,6 +1009,28 @@ workload = "system_vm"
 memory_mib = 2048
 vcpu_count = 2
 "#;
+
+    #[test]
+    fn qmp_powerdown_negotiates_capabilities_before_shutdown() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            writeln!(stream, "{{\"QMP\":{{\"version\":{{}},\"capabilities\":[]}}}}").unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut command = String::new();
+            reader.read_line(&mut command).unwrap();
+            assert!(command.contains("qmp_capabilities"));
+            writeln!(stream, "{{\"return\":{{}}}}").unwrap();
+            command.clear();
+            reader.read_line(&mut command).unwrap();
+            assert!(command.contains("system_powerdown"));
+            writeln!(stream, "{{\"return\":{{}}}}").unwrap();
+        });
+
+        assert!(send_qmp_powerdown(port));
+        server.join().unwrap();
+    }
 
     #[test]
     fn startup_confirmation_requires_the_same_live_process_identity() {
