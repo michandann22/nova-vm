@@ -44,6 +44,8 @@ disk_image = "images/nova-demo.qcow2"
 disk_format = "qcow2"
 # Optional UEFI firmware image:
 # firmware = "firmware/OVMF_CODE.fd"
+# Mount the guest disk read-only to protect its contents:
+# disk_read_only = true
 machine_type = "q35"
 # QEMU accelerator: tcg (software emulation), kvm (Linux), or whpx (Windows).
 # Defaults to tcg unless explicitly selected.
@@ -58,6 +60,11 @@ machine_type = "q35"
 
 The optional `accelerator` setting selects QEMU's `tcg`, `kvm`, or `whpx`
 backend and is passed explicitly with `-accel`; it defaults to `tcg`.
+Set `disk_read_only = true` to ask QEMU to mount the configured guest disk
+read-only. This is useful for inspection or recovery work where NOVA should
+not write guest disk changes; it does not make the guest or other host resources
+read-only, and the guest may not boot if it requires disk writes.
+
 Selecting `kvm` or `whpx` does not prove the host backend can initialize;
 QEMU reports an error if the requested accelerator is unavailable. When
 `cpu_model` is supplied, NOVA passes it to QEMU with `-cpu`. Choose a
