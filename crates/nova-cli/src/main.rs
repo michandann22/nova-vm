@@ -525,7 +525,10 @@ fn launch_detached(spec: &VmSpec, plan: &QemuLaunchPlan) -> Result<(), String> {
     if let Some(existing) = registry.get(&spec.name) {
         match verify_process_identity(existing) {
             "running (process identity verified)" => {
-                return Err(format!("VM \"{}\" is already running (PID {})", spec.name, existing.process_id));
+                return Err(format!(
+                    "VM \"{}\" is already running (PID {})",
+                    spec.name, existing.process_id
+                ));
             }
             "unverified (registry record has no process start time)"
             | "unverified (operating system did not expose executable path)" => {
@@ -569,7 +572,10 @@ fn launch_detached(spec: &VmSpec, plan: &QemuLaunchPlan) -> Result<(), String> {
         executable,
         created_at_unix_secs,
     };
-    if let Err(error) = registry.upsert(record).and_then(|()| registry.save(&registry_path)) {
+    if let Err(error) = registry
+        .upsert(record)
+        .and_then(|()| registry.save(&registry_path))
+    {
         let _ = process.terminate();
         return Err(format!(
             "could not persist VM registry at {}: {error}; the new process was stopped",
@@ -585,10 +591,7 @@ fn launch_detached(spec: &VmSpec, plan: &QemuLaunchPlan) -> Result<(), String> {
     Ok(())
 }
 
-fn capture_process_identity(
-    process_id: u32,
-    expected_executable: &Path,
-) -> Option<(u64, PathBuf)> {
+fn capture_process_identity(process_id: u32, expected_executable: &Path) -> Option<(u64, PathBuf)> {
     let mut system = System::new();
     let pid = Pid::from_u32(process_id);
     let deadline = Instant::now() + Duration::from_secs(3);
