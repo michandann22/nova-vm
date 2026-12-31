@@ -136,6 +136,32 @@ fn main() {
                     }
                 }
             }
+            Some("pause") => {
+                let Some(name) = args.next() else {
+                    eprintln!("usage: nova vm pause <name>");
+                    std::process::exit(2);
+                };
+                match vm_pause(&name) {
+                    Ok(output) => print!("{output}"),
+                    Err(error) => {
+                        eprintln!("Could not pause VM {name}: {error}");
+                        std::process::exit(1);
+                    }
+                }
+            }
+            Some("resume") => {
+                let Some(name) = args.next() else {
+                    eprintln!("usage: nova vm resume <name>");
+                    std::process::exit(2);
+                };
+                match vm_resume(&name) {
+                    Ok(output) => print!("{output}"),
+                    Err(error) => {
+                        eprintln!("Could not resume VM {name}: {error}");
+                        std::process::exit(1);
+                    }
+                }
+            }
             Some("restart") => {
                 let Some(name) = args.next() else {
                     eprintln!("usage: nova vm restart <name>");
@@ -158,7 +184,7 @@ fn main() {
             },
             _ => {
                 eprintln!(
-                    "usage: nova vm <list|inspect <name>|status <name>|stop <name>|restart <name>|recover>"
+                    "usage: nova vm <list|inspect <name>|status <name>|pause <name>|resume <name>|stop <name>|restart <name>|recover>"
                 );
                 std::process::exit(2);
             }
@@ -220,6 +246,8 @@ fn main() {
             println!("  nova vm list");
             println!("  nova vm inspect <name>");
             println!("  nova vm status <name>");
+            println!("  nova vm pause <name>");
+            println!("  nova vm resume <name>");
             println!("  nova vm stop <name>");
             println!("  nova vm restart <name>");
             println!("  nova vm recover");
@@ -358,6 +386,40 @@ fn process_identity_matches(
     }
 }
 
+/// Pause or resume a verified QEMU process through its loopback QMP endpoint.
+fn vm_qmp_action(name: &str, command: &str, result: &str) -> Result<String, String> {
+    let path = default_registry_path().map_err(|error| error.to_string())?;
+    let registry = VmRegistry::load(&path).map_err(|error| error.to_string())?;
+    let record = registry
+        .get(name)
+        .ok_or_else(|| format!("VM \"{name}\" is not registered"))?;
+    if verify_process_identity(record) != "running (process identity verified)" {
+        return Err(format!(
+            "VM \"{name}\" is not running with a verified process identity"
+        ));
+    }
+    let port = record
+        .qmp_port
+        .ok_or_else(|| format!("VM \"{name}\" has no QMP control endpoint"))?;
+    if !send_qmp_command(port, command) {
+        return Err(format!("QMP command \"{command}\" was rejected or unavailable"));
+    }
+    if verify_process_identity(record) != "running (process identity verified)" {
+        return Err(format!(
+            "VM \"{name}\" process identity changed while applying the QMP command"
+        ));
+    }
+    Ok(format!("VM \"{name}\" {result}.\n"))
+}
+
+fn vm_pause(name: &str) -> Result<String, String> {
+    vm_qmp_action(name, "stop", "paused")
+}
+
+fn vm_resume(name: &str) -> Result<String, String> {
+    vm_qmp_action(name, "cont", "resumed")
+}
+
 fn vm_stop(name: &str) -> Result<String, String> {
     let path = default_registry_path().map_err(|error| error.to_string())?;
     let mut registry = VmRegistry::load(&path).map_err(|error| error.to_string())?;
@@ -417,6 +479,12 @@ fn stop_vm_process(record: &VmRecord) -> Result<&'static str, String> {
 /// Connect only to the loopback QMP endpoint. QEMU's greeting and command
 /// responses are newline-delimited JSON objects.
 fn send_qmp_powerdown(port: u16) -> bool {
+    send_qmp_command(port, "system_powerdown")
+}
+
+/// Send a QMP command after negotiating capabilities with the local QEMU endpoint.
+/// The command is selected internally from NOVA's fixed lifecycle command set.
+fn send_qmp_command(port: u16, command: &str) -> bool {
     let address = format!("127.0.0.1:{port}");
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut stream = loop {
@@ -446,7 +514,7 @@ fn send_qmp_powerdown(port: u16) -> bool {
     if !read_qmp_reply(&mut reader) {
         return false;
     }
-    if writeln!(stream, "{{\"execute\":\"system_powerdown\"}}").is_err() {
+    if writeln!(stream, "{{\"execute\":\"{command}\"}}").is_err() {
         return false;
     }
     read_qmp_reply(&mut reader)
@@ -1036,6 +1104,35 @@ vcpu_count = 2
 
         assert!(send_qmp_powerdown(port));
         server.join().unwrap();
+    }
+
+    #[test]
+    fn qmp_pause_and_resume_send_stop_and_cont_commands() {
+        for expected in ["stop", "cont"] {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let expected_command = expected.to_string();
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                writeln!(
+                    stream,
+                    "{{\\"QMP\\":{{\\"version\\":{{}},\\"capabilities\\":[]}}}}"
+                )
+                .unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut command = String::new();
+                reader.read_line(&mut command).unwrap();
+                assert!(command.contains("qmp_capabilities"));
+                writeln!(stream, "{{\\"return\\":{{}}}}").unwrap();
+                command.clear();
+                reader.read_line(&mut command).unwrap();
+                assert!(command.contains(&expected_command));
+                writeln!(stream, "{{\\"return\\":{{}}}}").unwrap();
+            });
+
+            assert!(send_qmp_command(port, expected));
+            server.join().unwrap();
+        }
     }
 
     #[test]
