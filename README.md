@@ -82,6 +82,23 @@ nova launch examples/minimal-vm.toml
 
 The disk image and optional firmware file must already exist. QEMU must be installed and discoverable at the configured executable path or through `PATH`. The launch command attaches the disk as a virtio drive, uses serial stdio, and waits for the QEMU process to exit. It does not download guest images or firmware, create disks, configure networking, or guarantee that the selected firmware and machine type can boot the guest. Do not use untrusted disk images without an appropriate isolation and security policy.
 
+For a VM that should remain running after the CLI exits, launch it detached:
+
+```bash
+nova launch --detach examples/minimal-vm.toml
+nova vm list
+nova vm status nova-demo
+nova vm inspect nova-demo
+```
+
+NOVA stores the QEMU executable, exact launch arguments, process ID, and process start time in the per-user registry. The CLI can therefore rediscover and manage a still-running VM after the CLI itself is closed or restarted. To check the registry after a NOVA or host restart, run:
+
+```bash
+nova vm recover
+```
+
+Recovery verifies each saved process identity and reports running, stopped, stale, or unverified entries without terminating processes or deleting records. If the host rebooted, the old QEMU process is no longer running; a stopped entry with saved launch arguments can be explicitly started again with `nova vm restart <name>`. NOVA does not automatically boot VMs at login or claim to restore their in-memory state after a host reboot. Guest data persisted to the configured virtual disk remains available subject to the guest OS and filesystem's own recovery behavior.
+
 
 ## Windows hardware-acceleration CI
 
