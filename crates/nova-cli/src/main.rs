@@ -18,6 +18,7 @@ struct FileConfig {
     qemu_executable: Option<String>,
     disk_image: Option<String>,
     disk_format: Option<String>,
+    disk_read_only: Option<bool>,
     firmware: Option<String>,
     kernel: Option<String>,
     initrd: Option<String>,
@@ -702,6 +703,7 @@ fn build_launch_plan(path: &str) -> Result<(VmSpec, QemuLaunchPlan), String> {
     let boot = QemuBootConfig {
         disk_image: disk_path.to_path_buf(),
         disk_format,
+        disk_read_only: config.disk_read_only.unwrap_or(false),
         firmware,
         kernel,
         initrd,
