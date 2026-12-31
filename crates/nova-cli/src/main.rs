@@ -146,9 +146,16 @@ fn main() {
                     }
                 }
             }
+            Some("recover") => match vm_recover() {
+                Ok(output) => print!("{output}"),
+                Err(error) => {
+                    eprintln!("Could not recover VM registry state: {error}");
+                    std::process::exit(1);
+                }
+            },
             _ => {
                 eprintln!(
-                    "usage: nova vm <list|inspect <name>|status <name>|stop <name>|restart <name>>"
+                    "usage: nova vm <list|inspect <name>|status <name>|stop <name>|restart <name>|recover>"
                 );
                 std::process::exit(2);
             }
@@ -212,6 +219,7 @@ fn main() {
             println!("  nova vm status <name>");
             println!("  nova vm stop <name>");
             println!("  nova vm restart <name>");
+            println!("  nova vm recover");
         }
     }
 }
@@ -233,6 +241,42 @@ fn vm_list() -> Result<String, String> {
             record.process_id,
             record.executable.display(),
             verify_process_identity(record)
+        ));
+    }
+    Ok(output)
+}
+
+/// Reconcile durable VM records with live OS processes without killing or
+/// deleting anything. Stopped entries remain available for an explicit restart.
+fn vm_recover() -> Result<String, String> {
+    let path = default_registry_path().map_err(|error| error.to_string())?;
+    let registry = VmRegistry::load(&path).map_err(|error| error.to_string())?;
+    let mut output = format!("VM recovery report: {}\\n", path.display());
+    if registry.records().next().is_none() {
+        output.push_str("No registered VMs to recover.\\n");
+        return Ok(output);
+    }
+
+    for record in registry.records() {
+        let state = verify_process_identity(record);
+        let recovery = match state {
+            "running (process identity verified)" => {
+                "running; process identity verified and manageable"
+            }
+            "stopped (process ID not found)" if !record.launch_args.is_empty() => {
+                "stopped; saved launch arguments are available for nova vm restart"
+            }
+            "stopped (process ID not found)" => {
+                "stopped; no saved launch arguments, so restart is unavailable"
+            }
+            "stale (process identity does not match; refusing to treat it as this VM)" => {
+                "stale; left untouched because the PID belongs to a different process"
+            }
+            _ => "unverified; left untouched because process identity could not be confirmed",
+        };
+        output.push_str(&format!(
+            "- {} | PID {} | {}\\n",
+            record.name, record.process_id, recovery
         ));
     }
     Ok(output)
@@ -387,10 +431,16 @@ fn vm_restart(name: &str) -> Result<String, String> {
         .cloned()
         .ok_or_else(|| format!("VM \"{name}\" is not registered"))?;
 
+    if record.launch_args.is_empty() {
+        return Err(format!(
+            "VM \"{name}\" has no saved launch arguments; launch it again with --detach before restart"
+        ));
+    }
+
     match verify_process_identity(&record) {
         "running (process identity verified)" => terminate_verified_process(&record)?,
         "stopped (process ID not found)" => {}
-        "stale (process identity does not match; refusing to treat it as this VM)" => {
+        "stale (process identity does not match; refusing to treat it as this VM") => {
             return Err(format!(
                 "VM \"{name}\" has a stale PID record; refusing to restart it"
             ));
