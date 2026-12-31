@@ -16,6 +16,9 @@ pub struct VmRecord {
     #[serde(default)]
     pub process_start_time_unix_secs: Option<u64>,
     pub executable: PathBuf,
+    /// Loopback-only QMP TCP port used for graceful shutdown, when available.
+    #[serde(default)]
+    pub qmp_port: Option<u16>,
     /// Exact QEMU arguments needed to restart this VM without a shell.
     #[serde(default)]
     pub launch_args: Vec<String>,
@@ -134,6 +137,7 @@ mod tests {
             process_id,
             process_start_time_unix_secs: Some(1_798_740_000),
             executable: PathBuf::from("qemu-system-x86_64.exe"),
+            qmp_port: Some(4444),
             launch_args: vec!["-name".into(), name.into()],
             created_at_unix_secs: 1_798_740_000,
         }
