@@ -11,6 +11,10 @@ use std::path::{Path, PathBuf};
 pub struct VmRecord {
     pub name: String,
     pub process_id: u32,
+    /// Operating-system process start time in Unix seconds, used with the PID
+    /// and executable path to detect stale records and PID reuse.
+    #[serde(default)]
+    pub process_start_time_unix_secs: Option<u64>,
     pub executable: PathBuf,
     pub created_at_unix_secs: u64,
 }
@@ -125,6 +129,7 @@ mod tests {
         VmRecord {
             name: name.into(),
             process_id,
+            process_start_time_unix_secs: Some(1_798_740_000),
             executable: PathBuf::from("qemu-system-x86_64.exe"),
             created_at_unix_secs: 1_798_740_000,
         }
