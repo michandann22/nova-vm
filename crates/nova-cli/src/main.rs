@@ -884,7 +884,13 @@ vcpu_count = 2
 
     #[test]
     fn recovery_report_never_claims_stale_or_unverified_processes_are_managed() {
-        assert!(recovery_description("stale (process identity does not match; refusing to treat it as this VM)", true).contains("left untouched"));
+        assert!(
+            recovery_description(
+                "stale (process identity does not match; refusing to treat it as this VM)",
+                true
+            )
+            .contains("left untouched")
+        );
         assert!(recovery_description("unverified", true).contains("left untouched"));
     }
 
