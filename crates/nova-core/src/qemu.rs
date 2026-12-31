@@ -282,6 +282,7 @@ pub struct QemuVmStatus {
 pub struct QemuVm {
     process: Option<QemuProcess>,
     last_exit_code: Option<i32>,
+    intentionally_stopped: bool,
 }
 
 impl Default for QemuVm {
@@ -295,6 +296,7 @@ impl QemuVm {
         Self {
             process: None,
             last_exit_code: None,
+            intentionally_stopped: false,
         }
     }
 
@@ -313,6 +315,7 @@ impl QemuVm {
         let id = process.id();
         self.process = Some(process);
         self.last_exit_code = None;
+        self.intentionally_stopped = false;
         Ok(id)
     }
 
@@ -320,6 +323,7 @@ impl QemuVm {
         if let Some(process) = &mut self.process {
             if let Some(exit) = process.try_wait()? {
                 self.last_exit_code = exit.code();
+                self.intentionally_stopped = false;
                 self.process = None;
                 return Ok(QemuVmStatus {
                     state: QemuVmState::Exited,
@@ -335,7 +339,9 @@ impl QemuVm {
         }
 
         Ok(QemuVmStatus {
-            state: if self.last_exit_code.is_some() {
+            state: if self.intentionally_stopped {
+                QemuVmState::Stopped
+            } else if self.last_exit_code.is_some() {
                 QemuVmState::Exited
             } else {
                 QemuVmState::Stopped
@@ -349,6 +355,7 @@ impl QemuVm {
         if let Some(mut process) = self.process.take() {
             let exit = process.terminate()?;
             self.last_exit_code = exit.code();
+            self.intentionally_stopped = true;
             return Ok(QemuVmStatus {
                 state: QemuVmState::Stopped,
                 process_id: None,
@@ -369,6 +376,7 @@ impl QemuVm {
         };
         let exit = process.wait()?;
         self.last_exit_code = exit.code();
+        self.intentionally_stopped = false;
         Ok(Some(exit))
     }
 }
