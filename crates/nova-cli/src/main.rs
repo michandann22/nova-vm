@@ -4,7 +4,8 @@ use nova_core::{
     recommended_qemu_accelerator,
 };
 use serde::Deserialize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use sysinfo::{Pid, ProcessesToUpdate, System};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -92,6 +93,19 @@ fn main() {
                     std::process::exit(1);
                 }
             },
+            Some("status") => {
+                let Some(name) = args.next() else {
+                    eprintln!("usage: nova vm status <name>");
+                    std::process::exit(2);
+                };
+                match vm_status(&name) {
+                    Ok(output) => print!("{output}"),
+                    Err(error) => {
+                        eprintln!("Could not check VM {name}: {error}");
+                        std::process::exit(1);
+                    }
+                }
+            }
             Some("inspect") => {
                 let Some(name) = args.next() else {
                     eprintln!("usage: nova vm inspect <name>");
@@ -106,7 +120,7 @@ fn main() {
                 }
             }
             _ => {
-                eprintln!("usage: nova vm <list|inspect <name>>");
+                eprintln!("usage: nova vm <list|inspect <name>|status <name>>");
                 std::process::exit(2);
             }
         },
@@ -157,6 +171,7 @@ fn main() {
             println!("  nova launch <config.toml>");
             println!("  nova vm list");
             println!("  nova vm inspect <name>");
+            println!("  nova vm status <name>");
         }
     }
 }
@@ -170,16 +185,82 @@ fn vm_list() -> Result<String, String> {
         return Ok(output);
     }
 
-    output.push_str("Registered VMs (process liveness is not yet verified):\n");
+    output.push_str("Registered VMs:\n");
     for record in registry.records() {
         output.push_str(&format!(
-            "- {} | PID {} | {}\n",
+            "- {} | PID {} | {} | {}\n",
             record.name,
             record.process_id,
-            record.executable.display()
+            record.executable.display(),
+            verify_process_identity(record)
         ));
     }
     Ok(output)
+}
+
+fn vm_status(name: &str) -> Result<String, String> {
+    let path = default_registry_path().map_err(|error| error.to_string())?;
+    let registry = VmRegistry::load(&path).map_err(|error| error.to_string())?;
+    let record = registry
+        .get(name)
+        .ok_or_else(|| format!("VM \"{name}\" is not registered"))?;
+    Ok(format!(
+        "Name: {}\nProcess ID: {}\nState: {}\n",
+        record.name,
+        record.process_id,
+        verify_process_identity(record)
+    ))
+}
+
+fn verify_process_identity(record: &nova_core::VmRecord) -> &'static str {
+    let Some(expected_start_time) = record.process_start_time_unix_secs else {
+        return "unverified (registry record has no process start time)";
+    };
+
+    let mut system = System::new();
+    let pid = Pid::from_u32(record.process_id);
+    system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
+    let Some(process) = system.process(pid) else {
+        return "stopped (process ID not found)";
+    };
+
+    let Some(actual_executable) = process.exe() else {
+        return "unverified (operating system did not expose executable path)";
+    };
+    if !process_identity_matches(
+        expected_start_time,
+        &record.executable,
+        process.start_time(),
+        actual_executable,
+    ) {
+        return "stale (process identity does not match; refusing to treat it as this VM)";
+    }
+
+    "running (process identity verified)"
+}
+
+fn process_identity_matches(
+    expected_start_time: u64,
+    expected_executable: &Path,
+    actual_start_time: u64,
+    actual_executable: &Path,
+) -> bool {
+    if expected_start_time != actual_start_time {
+        return false;
+    }
+
+    let expected = std::fs::canonicalize(expected_executable)
+        .unwrap_or_else(|_| expected_executable.to_path_buf());
+    let actual = std::fs::canonicalize(actual_executable)
+        .unwrap_or_else(|_| actual_executable.to_path_buf());
+    #[cfg(windows)]
+    {
+        expected.to_string_lossy().eq_ignore_ascii_case(&actual.to_string_lossy())
+    }
+    #[cfg(not(windows))]
+    {
+        expected == actual
+    }
 }
 
 fn vm_inspect(name: &str) -> Result<String, String> {
@@ -189,11 +270,14 @@ fn vm_inspect(name: &str) -> Result<String, String> {
         .get(name)
         .ok_or_else(|| format!("VM \"{name}\" is not registered"))?;
     Ok(format!(
-        "Name: {}\nProcess ID: {}\nQEMU executable: {}\nRegistered at (Unix seconds): {}\nState: unknown (process liveness is not yet verified)\n",
+        "Name: {}\nProcess ID: {}\nQEMU executable: {}\nRegistered at (Unix seconds): {}\nProcess start (Unix seconds): {}\nState: {}\n",
         record.name,
         record.process_id,
         record.executable.display(),
-        record.created_at_unix_secs
+        record.created_at_unix_secs,
+        record.process_start_time_unix_secs
+            .map_or_else(|| "unavailable".to_string(), |value| value.to_string()),
+        verify_process_identity(record)
     ))
 }
 
@@ -422,6 +506,19 @@ workload = "system_vm"
 memory_mib = 2048
 vcpu_count = 2
 "#;
+
+    #[test]
+    fn process_identity_rejects_pid_reuse_and_executable_mismatch() {
+        let executable = PathBuf::from("qemu.exe");
+        assert!(process_identity_matches(100, &executable, 100, &executable));
+        assert!(!process_identity_matches(100, &executable, 101, &executable));
+        assert!(!process_identity_matches(
+            100,
+            &executable,
+            100,
+            Path::new("other.exe")
+        ));
+    }
 
     #[test]
     fn parses_valid_system_vm_config() {
