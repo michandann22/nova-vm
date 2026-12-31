@@ -259,7 +259,8 @@ jobs:
           if (-not (Get-Command link.exe -ErrorAction SilentlyContinue)) {
             throw "MSVC linker is still not available after initializing vcvars64.bat"
           }
-          link.exe 2>&1 | Select-Object -First 2
+          $linker = Get-Command link.exe -ErrorAction Stop
+          Write-Host "MSVC linker found: $($linker.Source)"
       - name: Inspect QEMU accelerator capabilities
         shell: powershell -NoProfile -ExecutionPolicy Bypass -File {0}
         run: |
