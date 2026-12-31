@@ -383,7 +383,9 @@ fn vm_stop(name: &str) -> Result<String, String> {
 
     registry.remove(name);
     registry.save(&path).map_err(|error| error.to_string())?;
-    Ok(format!("VM \"{name}\" stopped and unregistered ({shutdown_result}).\\n"))
+    Ok(format!(
+        "VM \"{name}\" stopped and unregistered ({shutdown_result}).\\n"
+    ))
 }
 
 /// Request guest shutdown over QMP, wait up to 30 seconds, then fall back to
