@@ -166,16 +166,16 @@ fn main() {
 fn vm_list() -> Result<String, String> {
     let path = default_registry_path().map_err(|error| error.to_string())?;
     let registry = VmRegistry::load(&path).map_err(|error| error.to_string())?;
-    let mut output = format!("VM registry: {}\\n", path.display());
+    let mut output = format!("VM registry: {}\n", path.display());
     if registry.records().next().is_none() {
-        output.push_str("No VMs are registered.\\n");
+        output.push_str("No VMs are registered.\n");
         return Ok(output);
     }
 
-    output.push_str("Registered VMs (process liveness is not yet verified):\\n");
+    output.push_str("Registered VMs (process liveness is not yet verified):\n");
     for record in registry.records() {
         output.push_str(&format!(
-            "- {} | PID {} | {}\\n",
+            "- {} | PID {} | {}\n",
             record.name,
             record.process_id,
             record.executable.display()
@@ -189,9 +189,9 @@ fn vm_inspect(name: &str) -> Result<String, String> {
     let registry = VmRegistry::load(&path).map_err(|error| error.to_string())?;
     let record = registry
         .get(name)
-        .ok_or_else(|| format!("VM \\"{name}\\" is not registered"))?;
+        .ok_or_else(|| format!("VM \"{name}\" is not registered"))?;
     Ok(format!(
-        "Name: {}\\nProcess ID: {}\\nQEMU executable: {}\\nRegistered at (Unix seconds): {}\\nState: unknown (process liveness is not yet verified)\\n",
+        "Name: {}\nProcess ID: {}\nQEMU executable: {}\nRegistered at (Unix seconds): {}\nState: unknown (process liveness is not yet verified)\n",
         record.name,
         record.process_id,
         record.executable.display(),
