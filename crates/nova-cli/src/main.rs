@@ -440,7 +440,7 @@ fn vm_restart(name: &str) -> Result<String, String> {
     match verify_process_identity(&record) {
         "running (process identity verified)" => terminate_verified_process(&record)?,
         "stopped (process ID not found)" => {}
-        "stale (process identity does not match; refusing to treat it as this VM") => {
+        "stale (process identity does not match; refusing to treat it as this VM)" => {
             return Err(format!(
                 "VM \"{name}\" has a stale PID record; refusing to restart it"
             ));
