@@ -41,6 +41,8 @@ impl QemuDiskFormat {
 pub struct QemuBootConfig {
     pub disk_image: PathBuf,
     pub disk_format: QemuDiskFormat,
+    /// Open the guest disk read-only when true.
+    pub disk_read_only: bool,
     pub firmware: Option<PathBuf>,
     pub kernel: Option<PathBuf>,
     pub initrd: Option<PathBuf>,
@@ -162,9 +164,10 @@ impl QemuLaunchPlan {
             boot.machine_type.clone(),
             "-drive".into(),
             format!(
-                "file={},format={},if=virtio",
+                "file={},format={},if=virtio{}",
                 escape_drive_value(&boot.disk_image),
-                boot.disk_format.as_str()
+                boot.disk_format.as_str(),
+                if boot.disk_read_only { ",readonly=on" } else { "" }
             ),
             "-boot".into(),
             "order=c".into(),
@@ -418,6 +421,7 @@ mod tests {
         QemuBootConfig {
             disk_image: "guest.qcow2".into(),
             disk_format: QemuDiskFormat::Qcow2,
+            disk_read_only: false,
             firmware: Some("OVMF_CODE.fd".into()),
             kernel: None,
             initrd: None,
@@ -585,6 +589,20 @@ mod tests {
             plan.args
                 .windows(2)
                 .any(|pair| pair == ["-append", "console=ttyS0 rdinit=/init"])
+        );
+    }
+
+    #[test]
+    fn marks_guest_disk_read_only_when_configured() {
+        let mut boot = boot_config();
+        boot.disk_read_only = true;
+        let plan =
+            QemuLaunchPlan::from_spec_with_boot_config(&system_vm(), "qemu-system-x86_64", &boot)
+                .expect("valid read-only disk configuration should produce a plan");
+        assert!(
+            plan.args
+                .iter()
+                .any(|arg| arg == "file=guest.qcow2,format=qcow2,if=virtio,readonly=on")
         );
     }
 
