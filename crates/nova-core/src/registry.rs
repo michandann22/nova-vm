@@ -95,9 +95,7 @@ pub fn default_registry_path() -> std::io::Result<PathBuf> {
     #[cfg(not(windows))]
     let root = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share"))
-        });
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")));
 
     let root = root.ok_or_else(|| {
         std::io::Error::new(
