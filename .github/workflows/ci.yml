@@ -244,10 +244,7 @@ jobs:
           if (-not (Test-Path $vcvars)) {
             throw "MSVC environment setup script was not found: $vcvars"
           }
-          $capture = Join-Path $env:TEMP "nova-msvc-env.cmd"
-          Set-Content -Path $capture -Encoding ASCII -Value "@echo off`r`ncall `"$vcvars`"`r`nif errorlevel 1 exit /b %errorlevel%`r
-set"
-          $environment = & $env:ComSpec /d /c "`"$capture`""
+          $environment = & $env:ComSpec /d /s /c "call `"$vcvars`" && set"
           if ($LASTEXITCODE -ne 0) {
             throw "MSVC environment initialization failed with exit code $LASTEXITCODE"
           }
