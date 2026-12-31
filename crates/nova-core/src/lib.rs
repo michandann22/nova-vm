@@ -4,6 +4,7 @@ pub mod qemu;
 
 pub use qemu::{
     QemuAccelerator, QemuBootConfig, QemuDiskFormat, QemuLaunchPlan, QemuPlanError, QemuProcess,
+    QemuVm, QemuVmState, QemuVmStatus,
 };
 
 use std::fmt;
