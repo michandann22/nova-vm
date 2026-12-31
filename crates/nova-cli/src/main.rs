@@ -173,11 +173,11 @@ fn qemu_info(executable: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Start a minimal paused QEMU machine, negotiate QMP, then ask it to quit.
+/// Start a minimal paused QEMU machine and verify that it remains alive briefly.
 /// Success proves the selected accelerator initialized, not that a guest can boot.
 fn qemu_check(executable: &str, accelerator: QemuAccelerator) -> Result<(), String> {
-    use std::io::Write;
     use std::process::Stdio;
+    use std::time::{Duration, Instant};
 
     let mut child = std::process::Command::new(executable)
         .args([
@@ -193,39 +193,50 @@ fn qemu_check(executable: &str, accelerator: QemuAccelerator) -> Result<(), Stri
             "none",
             "-serial",
             "none",
-            "-qmp",
-            "stdio",
         ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .spawn()
         .map_err(|error| format!("failed to start {executable}: {error}"))?;
 
-    let input = child.stdin.take().ok_or("could not open QMP input")?;
-    let mut input = std::io::BufWriter::new(input);
-    input
-        .write_all(b"{\"execute\":\"qmp_capabilities\"}\n{\"execute\":\"quit\"}\n")
-        .and_then(|_| input.flush())
-        .map_err(|error| format!("could not send QMP shutdown commands: {error}"))?;
-    drop(input);
-
-    let output = child
-        .wait_with_output()
-        .map_err(|error| format!("could not wait for QEMU: {error}"))?;
-    if output.status.success() {
-        Ok(())
-    } else {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        Err(format!(
-            "QEMU exited with {}. stderr: {}; QMP: {}",
-            output.status,
-            stderr.trim(),
-            stdout.trim()
-        ))
+    // QEMU has no guest to run and is intentionally paused. Its continued
+    // presence after startup is the runtime-initialization signal. Avoid QMP
+    // here: sending commands to an unread pipe can leave QEMU blocked forever.
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                return Err(format!(
+                    "QEMU exited before accelerator initialization could be confirmed: {status}"
+                ));
+            }
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Ok(None) => break,
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("could not check QEMU process: {error}"));
+            }
+        }
     }
+
+    child
+        .kill()
+        .map_err(|error| format!("could not stop QEMU after runtime check: {error}"))?;
+    child
+        .wait()
+        .map_err(|error| format!("could not reap QEMU after runtime check: {error}"))?;
+
+    println!(
+        "QEMU remained running for 3 seconds with the {} accelerator.",
+        accelerator.as_str()
+    );
+    Ok(())
 }
+
 fn parse_config(content: &str) -> Result<(VmSpec, FileConfig), String> {
     let config: FileConfig =
         toml::from_str(content).map_err(|error| format!("TOML parse error: {error}"))?;
