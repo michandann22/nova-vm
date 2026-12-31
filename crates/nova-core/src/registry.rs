@@ -16,6 +16,9 @@ pub struct VmRecord {
     #[serde(default)]
     pub process_start_time_unix_secs: Option<u64>,
     pub executable: PathBuf,
+    /// Exact QEMU arguments needed to restart this VM without a shell.
+    #[serde(default)]
+    pub launch_args: Vec<String>,
     pub created_at_unix_secs: u64,
 }
 
@@ -131,6 +134,7 @@ mod tests {
             process_id,
             process_start_time_unix_secs: Some(1_798_740_000),
             executable: PathBuf::from("qemu-system-x86_64.exe"),
+            launch_args: vec!["-name".into(), name.into()],
             created_at_unix_secs: 1_798_740_000,
         }
     }
