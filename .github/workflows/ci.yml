@@ -199,22 +199,38 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
-      - name: Install stable Rust
+      - name: Reuse or install stable Rust
         shell: powershell -NoProfile -ExecutionPolicy Bypass -File {0}
         run: |
           New-Item -ItemType Directory -Force -Path $env:CARGO_HOME, $env:RUSTUP_HOME, $env:TEMP | Out-Null
           Write-Host "Rust toolchain: $env:RUSTUP_HOME"
           Write-Host "Cargo cache: $env:CARGO_HOME"
           Write-Host "Temporary files: $env:TEMP"
-          $rustup = Join-Path $env:RUNNER_TEMP "rustup-init.exe"
-          Invoke-WebRequest -Uri "https://win.rustup.rs/x86_64" -OutFile $rustup
-          & $rustup -y --profile minimal --default-toolchain stable
-          if ($LASTEXITCODE -ne 0) {
-            throw "rustup installation failed with exit code $LASTEXITCODE"
-          }
           $cargoBin = Join-Path $env:CARGO_HOME "bin"
+          $rustupExe = Join-Path $cargoBin "rustup.exe"
+          if (-not (Test-Path $rustupExe)) {
+            Write-Host "rustup is not installed in the persistent D: drive location; downloading installer."
+            $rustupInstaller = Join-Path $env:TEMP "rustup-init.exe"
+            Invoke-WebRequest -Uri "https://win.rustup.rs/x86_64" -OutFile $rustupInstaller
+            & $rustupInstaller -y --profile minimal --default-toolchain stable
+            if ($LASTEXITCODE -ne 0) {
+              throw "rustup installation failed with exit code $LASTEXITCODE"
+            }
+          } else {
+            Write-Host "Reusing existing rustup installation."
+          }
           Add-Content -Path $env:GITHUB_PATH -Value $cargoBin
           $env:PATH = "$cargoBin;$env:PATH"
+          $toolchains = rustup toolchain list
+          if ($toolchains -notmatch "stable-x86_64-pc-windows-msvc") {
+            Write-Host "Stable MSVC toolchain is missing; installing it."
+            rustup toolchain install stable --profile minimal
+            if ($LASTEXITCODE -ne 0) {
+              throw "Installing stable Rust failed with exit code $LASTEXITCODE"
+            }
+          } else {
+            Write-Host "Reusing installed stable MSVC toolchain."
+          }
           rustup component add rustfmt clippy
           if ($LASTEXITCODE -ne 0) {
             throw "Installing Rust components failed with exit code $LASTEXITCODE"
