@@ -167,7 +167,11 @@ impl QemuLaunchPlan {
                 "file={},format={},if=virtio{}",
                 escape_drive_value(&boot.disk_image),
                 boot.disk_format.as_str(),
-                if boot.disk_read_only { ",readonly=on" } else { "" }
+                if boot.disk_read_only {
+                    ",readonly=on"
+                } else {
+                    ""
+                }
             ),
             "-boot".into(),
             "order=c".into(),
