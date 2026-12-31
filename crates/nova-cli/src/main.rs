@@ -4,6 +4,8 @@ use nova_core::{
     probe_hardware_acceleration, recommended_qemu_accelerator,
 };
 use serde::Deserialize;
+use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use sysinfo::{Pid, ProcessesToUpdate, System};
@@ -364,9 +366,9 @@ fn vm_stop(name: &str) -> Result<String, String> {
         .cloned()
         .ok_or_else(|| format!("VM \"{name}\" is not registered"))?;
 
-    match verify_process_identity(&record) {
-        "running (process identity verified)" => terminate_verified_process(&record)?,
-        "stopped (process ID not found)" => {}
+    let shutdown_result = match verify_process_identity(&record) {
+        "running (process identity verified)" => stop_vm_process(&record)?,
+        "stopped (process ID not found)" => "already stopped",
         "stale (process identity does not match; refusing to treat it as this VM)" => {
             return Err(format!(
                 "VM \"{name}\" has a stale PID record; refusing to terminate an unrelated process"
@@ -377,11 +379,97 @@ fn vm_stop(name: &str) -> Result<String, String> {
                 "VM \"{name}\" process identity could not be verified"
             ));
         }
-    }
+    };
 
     registry.remove(name);
     registry.save(&path).map_err(|error| error.to_string())?;
-    Ok(format!("VM \"{name}\" stopped and unregistered.\\n"))
+    Ok(format!("VM \"{name}\" stopped and unregistered ({shutdown_result}).\\n"))
+}
+
+/// Request guest shutdown over QMP, wait up to 30 seconds, then fall back to
+/// identity-verified process termination if the guest does not exit.
+fn stop_vm_process(record: &VmRecord) -> Result<&'static str, String> {
+    if let Some(port) = record.qmp_port {
+        if send_qmp_powerdown(port) {
+            let deadline = Instant::now() + Duration::from_secs(30);
+            loop {
+                match verify_process_identity(record) {
+                    "stopped (process ID not found)" => return Ok("graceful QMP shutdown"),
+                    "running (process identity verified)" => {}
+                    _ => {
+                        return Err("VM process identity changed while waiting for graceful shutdown; refusing forced termination".into());
+                    }
+                }
+                if Instant::now() >= deadline {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        }
+    }
+
+    terminate_verified_process(record)?;
+    Ok("forced process termination (QMP unavailable or guest did not shut down)")
+}
+
+/// Connect only to the loopback QMP endpoint. QEMU's greeting and command
+/// responses are newline-delimited JSON objects.
+fn send_qmp_powerdown(port: u16) -> bool {
+    let address = format!("127.0.0.1:{port}");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut stream = loop {
+        match TcpStream::connect(&address) {
+            Ok(stream) => break stream,
+            Err(_) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(_) => return false,
+        }
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+    let reader_stream = match stream.try_clone() {
+        Ok(value) => value,
+        Err(_) => return false,
+    };
+    let mut reader = BufReader::new(reader_stream);
+    let mut line = String::new();
+    if reader.read_line(&mut line).is_err() || !line.contains("\"QMP\"") {
+        return false;
+    }
+
+    if writeln!(stream, "{{\"execute\":\"qmp_capabilities\"}}").is_err() {
+        return false;
+    }
+    if !read_qmp_reply(&mut reader) {
+        return false;
+    }
+    if writeln!(stream, "{{\"execute\":\"system_powerdown\"}}").is_err() {
+        return false;
+    }
+    read_qmp_reply(&mut reader)
+}
+
+fn read_qmp_reply(reader: &mut BufReader<TcpStream>) -> bool {
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).is_err() {
+            return false;
+        }
+        if line.contains("\"error\"") {
+            return false;
+        }
+        if line.contains("\"return\"") {
+            return true;
+        }
+    }
+}
+
+fn reserve_qmp_port() -> Result<u16, String> {
+    TcpListener::bind(("127.0.0.1", 0))
+        .and_then(|listener| listener.local_addr())
+        .map(|address| address.port())
+        .map_err(|error| format!("could not reserve a loopback QMP port: {error}"))
 }
 
 fn terminate_verified_process(record: &VmRecord) -> Result<(), String> {
@@ -445,7 +533,9 @@ fn vm_restart(name: &str) -> Result<String, String> {
     }
 
     match verify_process_identity(&record) {
-        "running (process identity verified)" => terminate_verified_process(&record)?,
+        "running (process identity verified)" => {
+            stop_vm_process(&record)?;
+        }
         "stopped (process ID not found)" => {}
         "stale (process identity does not match; refusing to treat it as this VM)" => {
             return Err(format!(
@@ -778,7 +868,17 @@ fn launch_detached(spec: &VmSpec, plan: &QemuLaunchPlan) -> Result<(), String> {
             plan.executable.display()
         )
     })?;
-    let mut process = QemuProcess::spawn_detached(plan)
+    let qmp_port = reserve_qmp_port()?;
+    let mut launch_args = plan.args.clone();
+    launch_args.extend([
+        "-qmp".into(),
+        format!("tcp:127.0.0.1:{qmp_port},server=on,wait=off"),
+    ]);
+    let qmp_plan = QemuLaunchPlan {
+        executable: plan.executable.clone(),
+        args: launch_args.clone(),
+    };
+    let mut process = QemuProcess::spawn_detached(&qmp_plan)
         .map_err(|error| format!("failed to start {}: {error}", plan.executable.display()))?;
     let process_id = process.id();
 
@@ -805,7 +905,8 @@ fn launch_detached(spec: &VmSpec, plan: &QemuLaunchPlan) -> Result<(), String> {
         process_id,
         process_start_time_unix_secs: Some(process_start_time_unix_secs),
         executable,
-        launch_args: plan.args.clone(),
+        qmp_port: Some(qmp_port),
+        launch_args,
         created_at_unix_secs,
     };
     if let Err(error) = registry
