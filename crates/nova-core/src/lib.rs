@@ -1,11 +1,13 @@
 //! Shared, backend-neutral NOVA VM domain model.
 
 pub mod qemu;
+pub mod registry;
 
 pub use qemu::{
     QemuAccelerator, QemuBootConfig, QemuDiskFormat, QemuLaunchPlan, QemuPlanError, QemuProcess,
     QemuVm, QemuVmState, QemuVmStatus,
 };
+pub use registry::{default_registry_path, VmRecord, VmRegistry};
 
 use std::fmt;
 
