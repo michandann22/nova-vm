@@ -84,34 +84,32 @@ fn main() {
                 }
             }
         }
-        Some("vm") => {
-            match args.next().as_deref() {
-                Some("list") => match vm_list() {
+        Some("vm") => match args.next().as_deref() {
+            Some("list") => match vm_list() {
+                Ok(output) => print!("{output}"),
+                Err(error) => {
+                    eprintln!("Could not list registered VMs: {error}");
+                    std::process::exit(1);
+                }
+            },
+            Some("inspect") => {
+                let Some(name) = args.next() else {
+                    eprintln!("usage: nova vm inspect <name>");
+                    std::process::exit(2);
+                };
+                match vm_inspect(&name) {
                     Ok(output) => print!("{output}"),
                     Err(error) => {
-                        eprintln!("Could not list registered VMs: {error}");
+                        eprintln!("Could not inspect VM {name}: {error}");
                         std::process::exit(1);
                     }
-                },
-                Some("inspect") => {
-                    let Some(name) = args.next() else {
-                        eprintln!("usage: nova vm inspect <name>");
-                        std::process::exit(2);
-                    };
-                    match vm_inspect(&name) {
-                        Ok(output) => print!("{output}"),
-                        Err(error) => {
-                            eprintln!("Could not inspect VM {name}: {error}");
-                            std::process::exit(1);
-                        }
-                    }
-                }
-                _ => {
-                    eprintln!("usage: nova vm <list|inspect <name>>");
-                    std::process::exit(2);
                 }
             }
-        }
+            _ => {
+                eprintln!("usage: nova vm <list|inspect <name>>");
+                std::process::exit(2);
+            }
+        },
         Some("info") => {
             println!("NOVA VM {}", env!("CARGO_PKG_VERSION"));
             println!("Hybrid virtualization foundation");
