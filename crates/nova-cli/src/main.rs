@@ -899,6 +899,30 @@ vcpu_count = 2
 "#;
 
     #[test]
+    fn startup_confirmation_requires_the_same_live_process_identity() {
+        let process_id = std::process::id();
+        let executable = std::env::current_exe().unwrap();
+        let mut system = System::new();
+        let pid = Pid::from_u32(process_id);
+        system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
+        let start_time = system
+            .process(pid)
+            .expect("test process should be visible")
+            .start_time();
+
+        assert!(confirm_process_startup(
+            process_id,
+            start_time,
+            &executable
+        ));
+        assert!(!confirm_process_startup(
+            process_id,
+            start_time,
+            Path::new("different-executable.exe")
+        ));
+    }
+
+    #[test]
     fn process_identity_rejects_pid_reuse_and_executable_mismatch() {
         let executable = PathBuf::from("qemu.exe");
         assert!(process_identity_matches(100, &executable, 100, &executable));
