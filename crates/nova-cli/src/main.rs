@@ -395,7 +395,11 @@ fn vm_restart(name: &str) -> Result<String, String> {
                 "VM \"{name}\" has a stale PID record; refusing to restart it"
             ));
         }
-        _ => return Err(format!("VM \"{name}\" process identity could not be verified")),
+        _ => {
+            return Err(format!(
+                "VM \"{name}\" process identity could not be verified"
+            ));
+        }
     }
 
     let mut child = std::process::Command::new(&record.executable)
