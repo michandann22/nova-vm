@@ -221,14 +221,6 @@ jobs:
           }
           rustc --version
           cargo --version
-      - name: Verify Windows Hypervisor Platform
-        shell: powershell -NoProfile -ExecutionPolicy Bypass -File {0}
-        run: |
-          $feature = Get-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform
-          Write-Host "HypervisorPlatform state: $($feature.State)"
-          if ($feature.State -ne "Enabled") {
-            throw "Windows Hypervisor Platform is not enabled on this runner."
-          }
       - name: Inspect QEMU accelerator capabilities
         shell: powershell -NoProfile -ExecutionPolicy Bypass -File {0}
         run: |
