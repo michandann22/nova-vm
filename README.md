@@ -2,15 +2,15 @@
 
 A cross-platform hybrid virtualization platform: full-system virtual machines plus a sandboxed application runtime.
 
-> Status: early implementation. NOVA VM builds QEMU guest launch plans, exposes a CLI launch command, and has a real Linux guest boot smoke test in CI. QEMU acceleration selection is configurable; host-specific accelerated boot validation remains in progress.
+> Status: early implementation. Current development is focused on Windows and Android. Windows Rust CI and a real WHPX runtime initialization check are passing. Linux host builds and KVM validation are paused; existing Linux-related code is retained for possible later resumption.
 
 ## Product direction
 
 - **System VM:** QEMU-backed full-system virtualization, using host acceleration where supported.
 - **Application runtime:** Wasmtime-backed WebAssembly/WASI workloads.
 - **Control plane:** Rust library and CLI with a backend-neutral VM model.
-- **Platforms:** Windows and Linux desktop hosts, plus a dedicated Android version of NOVA VM. Android is a first-class product target with its own app and integration path.
-- **Builds:** GitHub Actions CI targets Windows and Linux.
+- **Platforms:** Windows desktop and a dedicated Android version of NOVA VM are the active targets. Android is a first-class product target with its own app and integration path. Linux host support is paused and may be reconsidered after Windows and Android are completed; macOS is not in the active scope.
+- **Builds:** GitHub Actions CI currently targets Windows. Android CI will be added as the Android implementation is established.
 
 ## Capability detection
 
@@ -83,28 +83,18 @@ nova launch examples/minimal-vm.toml
 The disk image and optional firmware file must already exist. QEMU must be installed and discoverable at the configured executable path or through `PATH`. The launch command attaches the disk as a virtio drive, uses serial stdio, and waits for the QEMU process to exit. It does not download guest images or firmware, create disks, configure networking, or guarantee that the selected firmware and machine type can boot the guest. Do not use untrusted disk images without an appropriate isolation and security policy.
 
 
-## Dedicated hardware-acceleration CI runners
+## Windows hardware-acceleration CI
 
-GitHub-hosted runners may not expose nested virtualization, so the ordinary
-Linux smoke test deliberately skips KVM when `/dev/kvm` is unavailable.
-WHPX likewise requires a Windows host with the Windows Hypervisor Platform
-feature enabled and a QEMU build compiled with WHPX support. The dedicated
-runtime jobs below run only when explicitly enabled and are intended for
-appropriately configured self-hosted machines.
+The Windows WHPX runtime job runs on the dedicated self-hosted Windows runner
+when the repository Actions variable `NOVA_WHPX_RUNNER_ENABLED=true` is set.
+The runner must have Windows Hypervisor Platform enabled and a QEMU x86_64
+build with WHPX support on PATH.
 
-To enable them, configure repository Actions variables:
-
-- `NOVA_KVM_RUNNER_ENABLED=true` for a self-hosted Linux runner labelled
-  `self-hosted`, `linux`, and `kvm`. The runner must expose a readable and
-  writable `/dev/kvm`, and have a QEMU x86_64 build with KVM support on PATH.
-- `NOVA_WHPX_RUNNER_ENABLED=true` for a self-hosted Windows runner labelled
-  `self-hosted`, `windows`, and `whpx`. Enable Windows Hypervisor Platform,
-  reboot the host, and put a QEMU x86_64 build with WHPX support on PATH.
-
-Both jobs fail if the required host interface or QEMU backend cannot actually
-initialize. They do not silently convert a failed runtime check into a skip.
-The existing GitHub-hosted jobs continue to test portable TCG and Linux guest
-boot independently.
+Linux host builds, Linux guest smoke tests, and KVM runtime validation are
+currently paused while Windows and Android are prioritized. Linux-related
+source code and accelerator support are retained; pausing Linux CI does not
+remove that code. Linux support can be revisited after the active platforms
+are completed.
 
 ## Repository layout
 
@@ -115,7 +105,7 @@ crates/
 examples/
   minimal-vm.toml  Example system VM configuration
 .github/workflows/
-  ci.yml           Windows/Linux build and test
+  ci.yml           Windows build and WHPX runtime validation
 ```
 
 ## Build locally
@@ -136,15 +126,14 @@ cargo run -p nova-cli -- validate examples/minimal-vm.toml
 
 ## Roadmap
 
-1. **Foundation:** shared model, config validation, CLI, Windows/Linux CI.
-2. **Host identity and capability detection:** identify Windows, Linux, and Android; report conservative WHPX/KVM probe results.
-3. **QEMU guest launch path:** configure disk and firmware, build safe arguments, and supervise the QEMU process.
-4. **Backend validation:** validate KVM API or initialize WHPX, then test actual guest boot on supported CI or dedicated hosts.
-5. **Application runtime:** integrate Wasmtime and WASI permissions.
-6. **Devices and lifecycle:** network, display, snapshots, guest agent, and stronger process management.
-7. **Desktop UI:** Tauri frontend over a local authenticated service.
-8. **Android version:** build a dedicated Android app and management experience; evaluate on-device application workloads, NDK-compatible emulation, remote VM management, and device/kernel restrictions.
-9. **Hardening:** threat model, sandbox boundaries, fuzzing, signing, reproducible releases.
+1. **Windows foundation and runtime:** complete Windows host detection, QEMU integration, WHPX validation, guest lifecycle, and reliable Windows builds.
+2. **Shared application runtime:** integrate Wasmtime and WASI permissions in the shared core.
+3. **Windows product experience:** deliver the desktop UI, VM management, devices, networking, snapshots, and lifecycle controls.
+4. **Android foundation:** establish the Android app, Rust/NDK build path, and device capability detection.
+5. **Android virtualization strategy:** implement supported on-device workloads and remote VM management where device/kernel restrictions prevent local virtualization.
+6. **Android product completion:** deliver the Android management experience, testing, packaging, and release pipeline.
+7. **Hardening:** threat model, sandbox boundaries, fuzzing, signing, and reproducible releases.
+8. **Linux (paused):** revisit Linux host builds, KVM validation, and Linux-specific product work after Windows and Android are completed.
 
 ## Security
 
