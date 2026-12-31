@@ -259,7 +259,6 @@ impl QemuProcess {
     }
 }
 
-
 /// Observable lifecycle states for a managed QEMU VM.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QemuVmState {
@@ -409,13 +408,18 @@ mod tests {
         }
     }
 
-
     fn long_running_plan() -> QemuLaunchPlan {
         #[cfg(windows)]
         {
             QemuLaunchPlan {
                 executable: "cmd".into(),
-                args: vec!["/C".into(), "timeout".into(), "/T".into(), "8".into(), "/NOBREAK".into()],
+                args: vec![
+                    "/C".into(),
+                    "timeout".into(),
+                    "/T".into(),
+                    "8".into(),
+                    "/NOBREAK".into(),
+                ],
             }
         }
         #[cfg(not(windows))]
