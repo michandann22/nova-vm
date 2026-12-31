@@ -439,6 +439,40 @@ mod tests {
         }
     }
 
+    fn short_lived_plan() -> QemuLaunchPlan {
+        #[cfg(windows)]
+        {
+            QemuLaunchPlan {
+                executable: "cmd".into(),
+                args: vec!["/C".into(), "exit".into(), "0".into()],
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            QemuLaunchPlan {
+                executable: "sh".into(),
+                args: vec!["-c".into(), "exit 0".into()],
+            }
+        }
+    }
+
+    #[test]
+    fn lifecycle_controller_reports_natural_exit_and_can_start_again() {
+        let mut vm = QemuVm::new();
+        vm.start(&short_lived_plan()).unwrap();
+        let exit = vm.wait().unwrap().expect("started process should exit");
+        assert!(exit.success());
+
+        let status = vm.status().unwrap();
+        assert_eq!(status.state, QemuVmState::Exited);
+        assert_eq!(status.process_id, None);
+        assert_eq!(status.exit_code, Some(0));
+
+        vm.start(&long_running_plan()).unwrap();
+        assert_eq!(vm.status().unwrap().state, QemuVmState::Running);
+        vm.stop().unwrap();
+    }
+
     #[test]
     fn lifecycle_controller_starts_reports_and_stops_vm() {
         let mut vm = QemuVm::new();
