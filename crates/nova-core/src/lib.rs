@@ -7,7 +7,7 @@ pub use qemu::{
     QemuAccelerator, QemuBootConfig, QemuDiskFormat, QemuLaunchPlan, QemuPlanError, QemuProcess,
     QemuVm, QemuVmState, QemuVmStatus,
 };
-pub use registry::{default_registry_path, VmRecord, VmRegistry};
+pub use registry::{VmRecord, VmRegistry, default_registry_path};
 
 use std::fmt;
 
