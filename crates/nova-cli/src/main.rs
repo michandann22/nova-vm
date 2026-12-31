@@ -473,6 +473,11 @@ fn vm_restart(name: &str) -> Result<String, String> {
         let _ = child.wait();
         return Err("could not verify restarted QEMU process identity; process was stopped".into());
     };
+    if !confirm_process_startup(process_id, start_time, &executable) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("restarted QEMU exited or changed identity during startup; process was stopped".into());
+    }
 
     record.process_id = process_id;
     record.process_start_time_unix_secs = Some(start_time);
@@ -481,7 +486,11 @@ fn vm_restart(name: &str) -> Result<String, String> {
         .duration_since(UNIX_EPOCH)
         .map_err(|error| error.to_string())?
         .as_secs();
-    registry.upsert(record).map_err(|error| error.to_string())?;
+    if let Err(error) = registry.upsert(record) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(error.to_string());
+    }
     registry.save(&path).map_err(|error| {
         let _ = child.kill();
         let _ = child.wait();
@@ -778,6 +787,12 @@ fn launch_detached(spec: &VmSpec, plan: &QemuLaunchPlan) -> Result<(), String> {
             "could not verify the identity of newly started QEMU process {process_id}; process was stopped"
         ));
     };
+    if !confirm_process_startup(process_id, process_start_time_unix_secs, &executable) {
+        let _ = process.terminate();
+        return Err(format!(
+            "QEMU process {process_id} exited or changed identity during startup; process was stopped"
+        ));
+    }
 
     let created_at_unix_secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -808,6 +823,39 @@ fn launch_detached(spec: &VmSpec, plan: &QemuLaunchPlan) -> Result<(), String> {
     );
     println!("Registry: {}", registry_path.display());
     Ok(())
+}
+
+/// Confirm a newly spawned VM remains alive and retains the same process identity
+/// during a short startup window before publishing it to the persistent registry.
+fn confirm_process_startup(
+    process_id: u32,
+    expected_start_time: u64,
+    expected_executable: &Path,
+) -> bool {
+    let mut system = System::new();
+    let pid = Pid::from_u32(process_id);
+    let deadline = Instant::now() + Duration::from_secs(1);
+    loop {
+        system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
+        let Some(process) = system.process(pid) else {
+            return false;
+        };
+        let Some(actual_executable) = process.exe() else {
+            return false;
+        };
+        if !process_identity_matches(
+            expected_start_time,
+            expected_executable,
+            process.start_time(),
+            actual_executable,
+        ) {
+            return false;
+        }
+        if Instant::now() >= deadline {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 fn capture_process_identity(process_id: u32, expected_executable: &Path) -> Option<(u64, PathBuf)> {
