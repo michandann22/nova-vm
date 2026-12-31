@@ -1,7 +1,7 @@
 //! QEMU command planning and process supervision for NOVA system VMs.
 
 use std::path::PathBuf;
-use std::process::{Child, Command, ExitStatus};
+use std::process::{Child, Command, ExitStatus, Stdio};
 
 use crate::{VmSpec, WorkloadKind};
 
@@ -238,6 +238,18 @@ impl QemuProcess {
     /// separate operating-system argument.
     pub fn spawn(plan: &QemuLaunchPlan) -> std::io::Result<Self> {
         let child = Command::new(&plan.executable).args(&plan.args).spawn()?;
+        Ok(Self { child })
+    }
+
+    /// Start QEMU with detached standard streams. Dropping this handle does
+    /// not terminate the child, allowing a separate CLI invocation to manage it.
+    pub fn spawn_detached(plan: &QemuLaunchPlan) -> std::io::Result<Self> {
+        let child = Command::new(&plan.executable)
+            .args(&plan.args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
         Ok(Self { child })
     }
 
