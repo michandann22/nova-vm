@@ -98,7 +98,15 @@ nova vm status nova-demo
 nova vm inspect nova-demo
 ```
 
-NOVA stores the QEMU executable, exact launch arguments, process ID, and process start time in the per-user registry. The CLI can therefore rediscover and manage a still-running VM after the CLI itself is closed or restarted. To check the registry after a NOVA or host restart, run:
+NOVA stores the QEMU executable, exact launch arguments, process ID, process start time, and a loopback-only QMP control port in the per-user registry. The CLI can therefore rediscover and manage a still-running VM after the CLI itself is closed or restarted. Stop a detached VM with:
+
+```bash
+nova vm stop nova-demo
+```
+
+NOVA first sends QMP `system_powerdown` so the guest operating system can shut down normally. It waits up to 30 seconds for the verified QEMU process to exit; if QMP is unavailable or the guest does not exit in time, NOVA falls back to terminating only the process whose PID, start time, and executable identity still match the registry. The QMP control socket is bound to localhost and is not exposed on the network. Restart uses the same graceful-stop path before launching the VM again.
+
+To check the registry after a NOVA or host restart, run:
 
 ```bash
 nova vm recover
