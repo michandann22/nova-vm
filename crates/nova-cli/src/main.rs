@@ -4,7 +4,7 @@ use nova_core::{
     recommended_qemu_accelerator,
 };
 use serde::Deserialize;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use sysinfo::{Pid, ProcessesToUpdate, System};
 
 #[derive(Debug, Deserialize)]
@@ -502,6 +502,7 @@ fn launch_config(path: &str) -> Result<std::process::ExitStatus, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     const VALID_CONFIG: &str = r#"
 name = "nova-demo"
