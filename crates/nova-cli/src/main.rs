@@ -1,6 +1,7 @@
 use nova_core::{
-    QemuAccelerator, QemuBootConfig, QemuDiskFormat, QemuLaunchPlan, QemuProcess, VmSpec,
-    WorkloadKind, detect_host_info, probe_hardware_acceleration, recommended_qemu_accelerator,
+    QemuAccelerator, QemuBootConfig, QemuDiskFormat, QemuLaunchPlan, QemuProcess, VmRegistry,
+    VmSpec, WorkloadKind, default_registry_path, detect_host_info, probe_hardware_acceleration,
+    recommended_qemu_accelerator,
 };
 use serde::Deserialize;
 use std::path::Path;
@@ -83,6 +84,34 @@ fn main() {
                 }
             }
         }
+        Some("vm") => {
+            match args.next().as_deref() {
+                Some("list") => match vm_list() {
+                    Ok(output) => print!("{output}"),
+                    Err(error) => {
+                        eprintln!("Could not list registered VMs: {error}");
+                        std::process::exit(1);
+                    }
+                },
+                Some("inspect") => {
+                    let Some(name) = args.next() else {
+                        eprintln!("usage: nova vm inspect <name>");
+                        std::process::exit(2);
+                    };
+                    match vm_inspect(&name) {
+                        Ok(output) => print!("{output}"),
+                        Err(error) => {
+                            eprintln!("Could not inspect VM {name}: {error}");
+                            std::process::exit(1);
+                        }
+                    }
+                }
+                _ => {
+                    eprintln!("usage: nova vm <list|inspect <name>>");
+                    std::process::exit(2);
+                }
+            }
+        }
         Some("info") => {
             println!("NOVA VM {}", env!("CARGO_PKG_VERSION"));
             println!("Hybrid virtualization foundation");
@@ -128,8 +157,46 @@ fn main() {
             println!("  nova qemu-check <qemu_executable> <tcg|kvm|whpx>");
             println!("  nova validate <config.toml>");
             println!("  nova launch <config.toml>");
+            println!("  nova vm list");
+            println!("  nova vm inspect <name>");
         }
     }
+}
+
+fn vm_list() -> Result<String, String> {
+    let path = default_registry_path().map_err(|error| error.to_string())?;
+    let registry = VmRegistry::load(&path).map_err(|error| error.to_string())?;
+    let mut output = format!("VM registry: {}\\n", path.display());
+    if registry.records().next().is_none() {
+        output.push_str("No VMs are registered.\\n");
+        return Ok(output);
+    }
+
+    output.push_str("Registered VMs (process liveness is not yet verified):\\n");
+    for record in registry.records() {
+        output.push_str(&format!(
+            "- {} | PID {} | {}\\n",
+            record.name,
+            record.process_id,
+            record.executable.display()
+        ));
+    }
+    Ok(output)
+}
+
+fn vm_inspect(name: &str) -> Result<String, String> {
+    let path = default_registry_path().map_err(|error| error.to_string())?;
+    let registry = VmRegistry::load(&path).map_err(|error| error.to_string())?;
+    let record = registry
+        .get(name)
+        .ok_or_else(|| format!("VM \\"{name}\\" is not registered"))?;
+    Ok(format!(
+        "Name: {}\\nProcess ID: {}\\nQEMU executable: {}\\nRegistered at (Unix seconds): {}\\nState: unknown (process liveness is not yet verified)\\n",
+        record.name,
+        record.process_id,
+        record.executable.display(),
+        record.created_at_unix_secs
+    ))
 }
 
 fn qemu_info(executable: &str) -> Result<(), String> {
