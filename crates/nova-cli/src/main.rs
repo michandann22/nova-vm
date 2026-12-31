@@ -147,7 +147,9 @@ fn main() {
                 }
             }
             _ => {
-                eprintln!("usage: nova vm <list|inspect <name>|status <name>|stop <name>|restart <name>>");
+                eprintln!(
+                    "usage: nova vm <list|inspect <name>|status <name>|stop <name>|restart <name>>"
+                );
                 std::process::exit(2);
             }
         },
@@ -319,7 +321,11 @@ fn vm_stop(name: &str) -> Result<String, String> {
                 "VM \"{name}\" has a stale PID record; refusing to terminate an unrelated process"
             ));
         }
-        _ => return Err(format!("VM \"{name}\" process identity could not be verified")),
+        _ => {
+            return Err(format!(
+                "VM \"{name}\" process identity could not be verified"
+            ));
+        }
     }
 
     registry.remove(name);
@@ -335,16 +341,26 @@ fn terminate_verified_process(record: &VmRecord) -> Result<(), String> {
         .process(pid)
         .ok_or_else(|| format!("VM process {} exited before termination", record.process_id))?;
     let Some(executable) = process.exe() else {
-        return Err("operating system did not expose the process executable; refusing to stop it".into());
+        return Err(
+            "operating system did not expose the process executable; refusing to stop it".into(),
+        );
     };
     let Some(expected_start_time) = record.process_start_time_unix_secs else {
         return Err("registry record has no process start time; refusing to stop it".into());
     };
-    if !process_identity_matches(expected_start_time, &record.executable, process.start_time(), executable) {
+    if !process_identity_matches(
+        expected_start_time,
+        &record.executable,
+        process.start_time(),
+        executable,
+    ) {
         return Err("process identity changed; refusing to stop an unrelated process".into());
     }
     if !process.kill() {
-        return Err(format!("operating system refused to terminate VM process {}", record.process_id));
+        return Err(format!(
+            "operating system refused to terminate VM process {}",
+            record.process_id
+        ));
     }
 
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -354,7 +370,10 @@ fn terminate_verified_process(record: &VmRecord) -> Result<(), String> {
             return Ok(());
         }
         if Instant::now() >= deadline {
-            return Err(format!("VM process {} did not exit after termination request", record.process_id));
+            return Err(format!(
+                "VM process {} did not exit after termination request",
+                record.process_id
+            ));
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -372,7 +391,9 @@ fn vm_restart(name: &str) -> Result<String, String> {
         "running (process identity verified)" => terminate_verified_process(&record)?,
         "stopped (process ID not found)" => {}
         "stale (process identity does not match; refusing to treat it as this VM)" => {
-            return Err(format!("VM \"{name}\" has a stale PID record; refusing to restart it"));
+            return Err(format!(
+                "VM \"{name}\" has a stale PID record; refusing to restart it"
+            ));
         }
         _ => return Err(format!("VM \"{name}\" process identity could not be verified")),
     }
@@ -405,7 +426,9 @@ fn vm_restart(name: &str) -> Result<String, String> {
         let _ = child.wait();
         error.to_string()
     })?;
-    Ok(format!("VM \"{name}\" restarted in the background (PID {process_id}).\\n"))
+    Ok(format!(
+        "VM \"{name}\" restarted in the background (PID {process_id}).\\n"
+    ))
 }
 
 fn vm_inspect(name: &str) -> Result<String, String> {
