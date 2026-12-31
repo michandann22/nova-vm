@@ -120,8 +120,34 @@ fn main() {
                     }
                 }
             }
+            Some("stop") => {
+                let Some(name) = args.next() else {
+                    eprintln!("usage: nova vm stop <name>");
+                    std::process::exit(2);
+                };
+                match vm_stop(&name) {
+                    Ok(output) => print!("{output}"),
+                    Err(error) => {
+                        eprintln!("Could not stop VM {name}: {error}");
+                        std::process::exit(1);
+                    }
+                }
+            }
+            Some("restart") => {
+                let Some(name) = args.next() else {
+                    eprintln!("usage: nova vm restart <name>");
+                    std::process::exit(2);
+                };
+                match vm_restart(&name) {
+                    Ok(output) => print!("{output}"),
+                    Err(error) => {
+                        eprintln!("Could not restart VM {name}: {error}");
+                        std::process::exit(1);
+                    }
+                }
+            }
             _ => {
-                eprintln!("usage: nova vm <list|inspect <name>|status <name>>");
+                eprintln!("usage: nova vm <list|inspect <name>|status <name>|stop <name>|restart <name>>");
                 std::process::exit(2);
             }
         },
@@ -182,6 +208,8 @@ fn main() {
             println!("  nova vm list");
             println!("  nova vm inspect <name>");
             println!("  nova vm status <name>");
+            println!("  nova vm stop <name>");
+            println!("  nova vm restart <name>");
         }
     }
 }
@@ -273,6 +301,111 @@ fn process_identity_matches(
     {
         expected == actual
     }
+}
+
+fn vm_stop(name: &str) -> Result<String, String> {
+    let path = default_registry_path().map_err(|error| error.to_string())?;
+    let mut registry = VmRegistry::load(&path).map_err(|error| error.to_string())?;
+    let record = registry
+        .get(name)
+        .cloned()
+        .ok_or_else(|| format!("VM \"{name}\" is not registered"))?;
+
+    match verify_process_identity(&record) {
+        "running (process identity verified)" => terminate_verified_process(&record)?,
+        "stopped (process ID not found)" => {}
+        "stale (process identity does not match; refusing to treat it as this VM)" => {
+            return Err(format!(
+                "VM \"{name}\" has a stale PID record; refusing to terminate an unrelated process"
+            ));
+        }
+        _ => return Err(format!("VM \"{name}\" process identity could not be verified")),
+    }
+
+    registry.remove(name);
+    registry.save(&path).map_err(|error| error.to_string())?;
+    Ok(format!("VM \"{name}\" stopped and unregistered.\\n"))
+}
+
+fn terminate_verified_process(record: &VmRecord) -> Result<(), String> {
+    let pid = Pid::from_u32(record.process_id);
+    let mut system = System::new();
+    system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
+    let process = system
+        .process(pid)
+        .ok_or_else(|| format!("VM process {} exited before termination", record.process_id))?;
+    let Some(executable) = process.exe() else {
+        return Err("operating system did not expose the process executable; refusing to stop it".into());
+    };
+    let Some(expected_start_time) = record.process_start_time_unix_secs else {
+        return Err("registry record has no process start time; refusing to stop it".into());
+    };
+    if !process_identity_matches(expected_start_time, &record.executable, process.start_time(), executable) {
+        return Err("process identity changed; refusing to stop an unrelated process".into());
+    }
+    if !process.kill() {
+        return Err(format!("operating system refused to terminate VM process {}", record.process_id));
+    }
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
+        if system.process(pid).is_none() {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(format!("VM process {} did not exit after termination request", record.process_id));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn vm_restart(name: &str) -> Result<String, String> {
+    let path = default_registry_path().map_err(|error| error.to_string())?;
+    let mut registry = VmRegistry::load(&path).map_err(|error| error.to_string())?;
+    let mut record = registry
+        .get(name)
+        .cloned()
+        .ok_or_else(|| format!("VM \"{name}\" is not registered"))?;
+
+    match verify_process_identity(&record) {
+        "running (process identity verified)" => terminate_verified_process(&record)?,
+        "stopped (process ID not found)" => {}
+        "stale (process identity does not match; refusing to treat it as this VM)" => {
+            return Err(format!("VM \"{name}\" has a stale PID record; refusing to restart it"));
+        }
+        _ => return Err(format!("VM \"{name}\" process identity could not be verified")),
+    }
+
+    let mut child = std::process::Command::new(&record.executable)
+        .args(&record.launch_args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|error| format!("failed to restart QEMU: {error}"))?;
+    let process_id = child.id();
+    let identity = capture_process_identity(process_id, &record.executable);
+    let Some((start_time, executable)) = identity else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("could not verify restarted QEMU process identity; process was stopped".into());
+    };
+
+    record.process_id = process_id;
+    record.process_start_time_unix_secs = Some(start_time);
+    record.executable = executable;
+    record.created_at_unix_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| error.to_string())?
+        .as_secs();
+    registry.upsert(record).map_err(|error| error.to_string())?;
+    registry.save(&path).map_err(|error| {
+        let _ = child.kill();
+        let _ = child.wait();
+        error.to_string()
+    })?;
+    Ok(format!("VM \"{name}\" restarted in the background (PID {process_id}).\\n"))
 }
 
 fn vm_inspect(name: &str) -> Result<String, String> {
@@ -570,6 +703,7 @@ fn launch_detached(spec: &VmSpec, plan: &QemuLaunchPlan) -> Result<(), String> {
         process_id,
         process_start_time_unix_secs: Some(process_start_time_unix_secs),
         executable,
+        launch_args: plan.args.clone(),
         created_at_unix_secs,
     };
     if let Err(error) = registry
