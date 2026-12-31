@@ -1018,7 +1018,11 @@ vcpu_count = 2
         let port = listener.local_addr().unwrap().port();
         let server = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            writeln!(stream, "{{\"QMP\":{{\"version\":{{}},\"capabilities\":[]}}}}").unwrap();
+            writeln!(
+                stream,
+                "{{\"QMP\":{{\"version\":{{}},\"capabilities\":[]}}}}"
+            )
+            .unwrap();
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             let mut command = String::new();
             reader.read_line(&mut command).unwrap();
