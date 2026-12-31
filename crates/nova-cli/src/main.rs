@@ -258,28 +258,34 @@ fn vm_recover() -> Result<String, String> {
     }
 
     for record in registry.records() {
-        let state = verify_process_identity(record);
-        let recovery = match state {
-            "running (process identity verified)" => {
-                "running; process identity verified and manageable"
-            }
-            "stopped (process ID not found)" if !record.launch_args.is_empty() => {
-                "stopped; saved launch arguments are available for nova vm restart"
-            }
-            "stopped (process ID not found)" => {
-                "stopped; no saved launch arguments, so restart is unavailable"
-            }
-            "stale (process identity does not match; refusing to treat it as this VM)" => {
-                "stale; left untouched because the PID belongs to a different process"
-            }
-            _ => "unverified; left untouched because process identity could not be confirmed",
-        };
+        let recovery = recovery_description(
+            verify_process_identity(record),
+            !record.launch_args.is_empty(),
+        );
         output.push_str(&format!(
             "- {} | PID {} | {}\\n",
             record.name, record.process_id, recovery
         ));
     }
     Ok(output)
+}
+
+fn recovery_description(state: &str, has_launch_args: bool) -> &'static str {
+    match state {
+        "running (process identity verified)" => {
+            "running; process identity verified and manageable"
+        }
+        "stopped (process ID not found)" if has_launch_args => {
+            "stopped; saved launch arguments are available for nova vm restart"
+        }
+        "stopped (process ID not found)" => {
+            "stopped; no saved launch arguments, so restart is unavailable"
+        }
+        "stale (process identity does not match; refusing to treat it as this VM)" => {
+            "stale; left untouched because the PID belongs to a different process"
+        }
+        _ => "unverified; left untouched because process identity could not be confirmed",
+    }
 }
 
 fn vm_status(name: &str) -> Result<String, String> {
@@ -858,6 +864,28 @@ vcpu_count = 2
             100,
             Path::new("other.exe")
         ));
+    }
+
+    #[test]
+    fn recovery_report_preserves_running_and_restartable_vm_states() {
+        assert_eq!(
+            recovery_description("running (process identity verified)", true),
+            "running; process identity verified and manageable"
+        );
+        assert_eq!(
+            recovery_description("stopped (process ID not found)", true),
+            "stopped; saved launch arguments are available for nova vm restart"
+        );
+        assert_eq!(
+            recovery_description("stopped (process ID not found)", false),
+            "stopped; no saved launch arguments, so restart is unavailable"
+        );
+    }
+
+    #[test]
+    fn recovery_report_never_claims_stale_or_unverified_processes_are_managed() {
+        assert!(recovery_description("stale (process identity does not match; refusing to treat it as this VM)", true).contains("left untouched"));
+        assert!(recovery_description("unverified", true).contains("left untouched"));
     }
 
     #[test]
