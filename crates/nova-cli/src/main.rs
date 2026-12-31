@@ -1,10 +1,11 @@
 use nova_core::{
-    QemuAccelerator, QemuBootConfig, QemuDiskFormat, QemuLaunchPlan, QemuProcess, VmRegistry,
-    VmSpec, WorkloadKind, default_registry_path, detect_host_info, probe_hardware_acceleration,
-    recommended_qemu_accelerator,
+    QemuAccelerator, QemuBootConfig, QemuDiskFormat, QemuLaunchPlan, QemuProcess, VmRecord,
+    VmRegistry, VmSpec, WorkloadKind, default_registry_path, detect_host_info,
+    probe_hardware_acceleration, recommended_qemu_accelerator,
 };
 use serde::Deserialize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use sysinfo::{Pid, ProcessesToUpdate, System};
 
 #[derive(Debug, Deserialize)]
@@ -144,16 +145,25 @@ fn main() {
             }
         }
         Some("launch") => {
-            let Some(path) = args.next() else {
-                eprintln!("usage: nova launch <config.toml>");
+            let first = args.next();
+            let (detached, path) = if first.as_deref() == Some("--detach") {
+                (true, args.next())
+            } else {
+                (false, first)
+            };
+            let Some(path) = path else {
+                eprintln!("usage: nova launch [--detach] <config.toml>");
                 std::process::exit(2);
             };
-            match launch_config(&path) {
-                Ok(status) if status.success() => println!("QEMU guest exited successfully."),
-                Ok(status) => {
+            match launch_config(&path, detached) {
+                Ok(Some(status)) if status.success() => {
+                    println!("QEMU guest exited successfully.")
+                }
+                Ok(Some(status)) => {
                     eprintln!("QEMU guest exited with status: {status}");
                     std::process::exit(1);
                 }
+                Ok(None) => {}
                 Err(error) => {
                     eprintln!("Could not launch QEMU guest: {error}");
                     std::process::exit(1);
@@ -168,7 +178,7 @@ fn main() {
             println!("  nova qemu-info <qemu_executable>");
             println!("  nova qemu-check <qemu_executable> <tcg|kvm|whpx>");
             println!("  nova validate <config.toml>");
-            println!("  nova launch <config.toml>");
+            println!("  nova launch [--detach] <config.toml>");
             println!("  nova vm list");
             println!("  nova vm inspect <name>");
             println!("  nova vm status <name>");
@@ -425,7 +435,7 @@ fn validate_config(path: &str) -> Result<(), String> {
     parse_config(&content).map(|_| ())
 }
 
-fn launch_config(path: &str) -> Result<std::process::ExitStatus, String> {
+fn build_launch_plan(path: &str) -> Result<(VmSpec, QemuLaunchPlan), String> {
     let content =
         std::fs::read_to_string(path).map_err(|error| format!("cannot read {path}: {error}"))?;
     let (spec, config) = parse_config(&content)?;
@@ -444,20 +454,20 @@ fn launch_config(path: &str) -> Result<std::process::ExitStatus, String> {
         return Err(format!("disk image is not a file: {}", disk_path.display()));
     }
 
-    let firmware = config.firmware.map(std::path::PathBuf::from);
+    let firmware = config.firmware.map(PathBuf::from);
     if let Some(path) = &firmware {
         if !path.is_file() {
             return Err(format!("firmware is not a file: {}", path.display()));
         }
     }
 
-    let kernel = config.kernel.map(std::path::PathBuf::from);
+    let kernel = config.kernel.map(PathBuf::from);
     if let Some(path) = &kernel {
         if !path.is_file() {
             return Err(format!("kernel is not a file: {}", path.display()));
         }
     }
-    let initrd = config.initrd.map(std::path::PathBuf::from);
+    let initrd = config.initrd.map(PathBuf::from);
     if let Some(path) = &initrd {
         if !path.is_file() {
             return Err(format!("initrd is not a file: {}", path.display()));
@@ -486,6 +496,14 @@ fn launch_config(path: &str) -> Result<std::process::ExitStatus, String> {
     };
     let plan = QemuLaunchPlan::from_spec_with_boot_config(&spec, executable, &boot)
         .map_err(|error| error.to_string())?;
+    Ok((spec, plan))
+}
+
+fn launch_config(path: &str, detached: bool) -> Result<Option<std::process::ExitStatus>, String> {
+    let (spec, plan) = build_launch_plan(path)?;
+    if detached {
+        return launch_detached(&spec, &plan).map(|()| None);
+    }
 
     let mut process = QemuProcess::spawn(&plan)
         .map_err(|error| format!("failed to start {}: {error}", plan.executable.display()))?;
@@ -496,7 +514,106 @@ fn launch_config(path: &str) -> Result<std::process::ExitStatus, String> {
     );
     process
         .wait()
+        .map(Some)
         .map_err(|error| format!("failed while waiting for QEMU: {error}"))
+}
+
+fn launch_detached(spec: &VmSpec, plan: &QemuLaunchPlan) -> Result<(), String> {
+    let registry_path = default_registry_path().map_err(|error| error.to_string())?;
+    let mut registry = VmRegistry::load(&registry_path).map_err(|error| error.to_string())?;
+
+    if let Some(existing) = registry.get(&spec.name) {
+        match verify_process_identity(existing) {
+            "running (process identity verified)" => {
+                return Err(format!("VM \"{}\" is already running (PID {})", spec.name, existing.process_id));
+            }
+            "unverified (registry record has no process start time)"
+            | "unverified (operating system did not expose executable path)" => {
+                return Err(format!(
+                    "VM \"{}\" has an existing unverified registry record; refusing to replace it",
+                    spec.name
+                ));
+            }
+            _ => {
+                registry.remove(&spec.name);
+            }
+        }
+    }
+
+    let expected_executable = std::fs::canonicalize(&plan.executable).map_err(|error| {
+        format!(
+            "cannot resolve QEMU executable {} to a full path: {error}",
+            plan.executable.display()
+        )
+    })?;
+    let mut process = QemuProcess::spawn_detached(plan)
+        .map_err(|error| format!("failed to start {}: {error}", plan.executable.display()))?;
+    let process_id = process.id();
+
+    let identity = capture_process_identity(process_id, &expected_executable);
+    let Some((process_start_time_unix_secs, executable)) = identity else {
+        let _ = process.terminate();
+        return Err(format!(
+            "could not verify the identity of newly started QEMU process {process_id}; process was stopped"
+        ));
+    };
+
+    let created_at_unix_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| format!("system clock is before the Unix epoch: {error}"))?
+        .as_secs();
+    let record = VmRecord {
+        name: spec.name.clone(),
+        process_id,
+        process_start_time_unix_secs: Some(process_start_time_unix_secs),
+        executable,
+        created_at_unix_secs,
+    };
+    if let Err(error) = registry.upsert(record).and_then(|()| registry.save(&registry_path)) {
+        let _ = process.terminate();
+        return Err(format!(
+            "could not persist VM registry at {}: {error}; the new process was stopped",
+            registry_path.display()
+        ));
+    }
+
+    println!(
+        "Started VM \"{}\" in the background (PID {}).",
+        spec.name, process_id
+    );
+    println!("Registry: {}", registry_path.display());
+    Ok(())
+}
+
+fn capture_process_identity(
+    process_id: u32,
+    expected_executable: &Path,
+) -> Option<(u64, PathBuf)> {
+    let mut system = System::new();
+    let pid = Pid::from_u32(process_id);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
+        if let Some(process) = system.process(pid) {
+            if let Some(actual_executable) = process.exe() {
+                let actual_executable = actual_executable.to_path_buf();
+                let start_time = process.start_time();
+                if process_identity_matches(
+                    start_time,
+                    expected_executable,
+                    start_time,
+                    &actual_executable,
+                ) {
+                    return Some((start_time, actual_executable));
+                }
+                return None;
+            }
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 #[cfg(test)]
