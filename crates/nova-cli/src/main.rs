@@ -476,7 +476,9 @@ fn vm_restart(name: &str) -> Result<String, String> {
     if !confirm_process_startup(process_id, start_time, &executable) {
         let _ = child.kill();
         let _ = child.wait();
-        return Err("restarted QEMU exited or changed identity during startup; process was stopped".into());
+        return Err(
+            "restarted QEMU exited or changed identity during startup; process was stopped".into(),
+        );
     }
 
     record.process_id = process_id;
@@ -910,11 +912,7 @@ vcpu_count = 2
             .expect("test process should be visible")
             .start_time();
 
-        assert!(confirm_process_startup(
-            process_id,
-            start_time,
-            &executable
-        ));
+        assert!(confirm_process_startup(process_id, start_time, &executable));
         assert!(!confirm_process_startup(
             process_id,
             start_time,
