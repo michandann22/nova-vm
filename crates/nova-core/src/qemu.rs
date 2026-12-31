@@ -259,6 +259,129 @@ impl QemuProcess {
     }
 }
 
+
+/// Observable lifecycle states for a managed QEMU VM.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QemuVmState {
+    Stopped,
+    Running,
+    Exited,
+}
+
+/// A point-in-time snapshot of a managed QEMU process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QemuVmStatus {
+    pub state: QemuVmState,
+    pub process_id: Option<u32>,
+    pub exit_code: Option<i32>,
+}
+
+/// Owns one QEMU process and provides explicit start/status/stop/restart
+/// operations. This is an in-process controller; persistence across CLI
+/// invocations will be provided by a later service/daemon milestone.
+#[derive(Debug)]
+pub struct QemuVm {
+    process: Option<QemuProcess>,
+    last_exit_code: Option<i32>,
+}
+
+impl Default for QemuVm {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl QemuVm {
+    pub fn new() -> Self {
+        Self {
+            process: None,
+            last_exit_code: None,
+        }
+    }
+
+    pub fn start(&mut self, plan: &QemuLaunchPlan) -> std::io::Result<u32> {
+        if let Some(process) = &mut self.process {
+            if process.try_wait()?.is_none() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::AlreadyExists,
+                    "VM is already running",
+                ));
+            }
+            self.process = None;
+        }
+
+        let process = QemuProcess::spawn(plan)?;
+        let id = process.id();
+        self.process = Some(process);
+        self.last_exit_code = None;
+        Ok(id)
+    }
+
+    pub fn status(&mut self) -> std::io::Result<QemuVmStatus> {
+        if let Some(process) = &mut self.process {
+            if let Some(exit) = process.try_wait()? {
+                self.last_exit_code = exit.code();
+                self.process = None;
+                return Ok(QemuVmStatus {
+                    state: QemuVmState::Exited,
+                    process_id: None,
+                    exit_code: self.last_exit_code,
+                });
+            }
+            return Ok(QemuVmStatus {
+                state: QemuVmState::Running,
+                process_id: Some(process.id()),
+                exit_code: None,
+            });
+        }
+
+        Ok(QemuVmStatus {
+            state: if self.last_exit_code.is_some() {
+                QemuVmState::Exited
+            } else {
+                QemuVmState::Stopped
+            },
+            process_id: None,
+            exit_code: self.last_exit_code,
+        })
+    }
+
+    pub fn stop(&mut self) -> std::io::Result<QemuVmStatus> {
+        if let Some(mut process) = self.process.take() {
+            let exit = process.terminate()?;
+            self.last_exit_code = exit.code();
+            return Ok(QemuVmStatus {
+                state: QemuVmState::Stopped,
+                process_id: None,
+                exit_code: self.last_exit_code,
+            });
+        }
+        self.status()
+    }
+
+    pub fn restart(&mut self, plan: &QemuLaunchPlan) -> std::io::Result<u32> {
+        let _ = self.stop()?;
+        self.start(plan)
+    }
+
+    pub fn wait(&mut self) -> std::io::Result<Option<ExitStatus>> {
+        let Some(mut process) = self.process.take() else {
+            return Ok(None);
+        };
+        let exit = process.wait()?;
+        self.last_exit_code = exit.code();
+        Ok(Some(exit))
+    }
+}
+
+impl Drop for QemuVm {
+    fn drop(&mut self) {
+        if let Some(process) = &mut self.process {
+            let _ = process.terminate();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -284,6 +407,51 @@ mod tests {
             cpu_model: None,
             accelerator: QemuAccelerator::Tcg,
         }
+    }
+
+
+    fn long_running_plan() -> QemuLaunchPlan {
+        #[cfg(windows)]
+        {
+            QemuLaunchPlan {
+                executable: "cmd".into(),
+                args: vec!["/C".into(), "timeout".into(), "/T".into(), "8".into(), "/NOBREAK".into()],
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            QemuLaunchPlan {
+                executable: "sh".into(),
+                args: vec!["-c".into(), "sleep 8".into()],
+            }
+        }
+    }
+
+    #[test]
+    fn lifecycle_controller_starts_reports_and_stops_vm() {
+        let mut vm = QemuVm::new();
+        assert_eq!(vm.status().unwrap().state, QemuVmState::Stopped);
+        let process_id = vm.start(&long_running_plan()).unwrap();
+        assert!(process_id > 0);
+        let status = vm.status().unwrap();
+        assert_eq!(status.state, QemuVmState::Running);
+        assert_eq!(status.process_id, Some(process_id));
+        let stopped = vm.stop().unwrap();
+        assert_eq!(stopped.state, QemuVmState::Stopped);
+        assert_eq!(vm.status().unwrap().state, QemuVmState::Stopped);
+    }
+
+    #[test]
+    fn lifecycle_controller_rejects_duplicate_start_and_can_restart() {
+        let mut vm = QemuVm::new();
+        let plan = long_running_plan();
+        vm.start(&plan).unwrap();
+        let duplicate = vm.start(&plan).unwrap_err();
+        assert_eq!(duplicate.kind(), std::io::ErrorKind::AlreadyExists);
+        let restarted_id = vm.restart(&plan).unwrap();
+        assert!(restarted_id > 0);
+        assert_eq!(vm.status().unwrap().state, QemuVmState::Running);
+        vm.stop().unwrap();
     }
 
     #[test]
