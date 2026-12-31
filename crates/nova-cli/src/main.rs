@@ -182,7 +182,9 @@ fn qemu_check(executable: &str, accelerator: QemuAccelerator) -> Result<(), Stri
     let mut child = std::process::Command::new(executable)
         .args([
             "-machine",
-            &format!("q35,accel={}", accelerator.as_str()),
+            "q35",
+            "-accel",
+            accelerator.as_str(),
             "-nodefaults",
             "-display",
             "none",
