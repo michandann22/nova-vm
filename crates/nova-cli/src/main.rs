@@ -255,7 +255,9 @@ fn process_identity_matches(
         .unwrap_or_else(|_| actual_executable.to_path_buf());
     #[cfg(windows)]
     {
-        expected.to_string_lossy().eq_ignore_ascii_case(&actual.to_string_lossy())
+        expected
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&actual.to_string_lossy())
     }
     #[cfg(not(windows))]
     {
@@ -275,7 +277,8 @@ fn vm_inspect(name: &str) -> Result<String, String> {
         record.process_id,
         record.executable.display(),
         record.created_at_unix_secs,
-        record.process_start_time_unix_secs
+        record
+            .process_start_time_unix_secs
             .map_or_else(|| "unavailable".to_string(), |value| value.to_string()),
         verify_process_identity(record)
     ))
@@ -511,7 +514,12 @@ vcpu_count = 2
     fn process_identity_rejects_pid_reuse_and_executable_mismatch() {
         let executable = PathBuf::from("qemu.exe");
         assert!(process_identity_matches(100, &executable, 100, &executable));
-        assert!(!process_identity_matches(100, &executable, 101, &executable));
+        assert!(!process_identity_matches(
+            100,
+            &executable,
+            101,
+            &executable
+        ));
         assert!(!process_identity_matches(
             100,
             &executable,
