@@ -106,6 +106,19 @@ nova vm stop nova-demo
 
 NOVA first sends QMP `system_powerdown` so the guest operating system can shut down normally. It waits up to 30 seconds for the verified QEMU process to exit; if QMP is unavailable or the guest does not exit in time, NOVA falls back to terminating only the process whose PID, start time, and executable identity still match the registry. The QMP control socket is bound to localhost and is not exposed on the network. Restart uses the same graceful-stop path before launching the VM again.
 
+Pause or resume a detached VM without stopping its QEMU process:
+
+```bash
+nova vm pause nova-demo
+nova vm resume nova-demo
+```
+
+These commands use QMP's `stop` and `cont` operations. They first verify the
+registered process identity and require the VM's loopback QMP endpoint. Pausing
+suspends guest CPU execution but does not save a snapshot or guarantee that
+guest memory survives a host reboot; resuming continues the existing QEMU
+process.
+
 To check the registry after a NOVA or host restart, run:
 
 ```bash
