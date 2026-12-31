@@ -8,6 +8,7 @@ rust-version.workspace = true
 nova-core = { path = "../nova-core" }
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
+sysinfo = "0.33"
 
 [lints]
 workspace = true
