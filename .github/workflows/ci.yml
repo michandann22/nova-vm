@@ -237,6 +237,32 @@ jobs:
           }
           rustc --version
           cargo --version
+      - name: Initialize MSVC build environment
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -File {0}
+        run: |
+          $vcvars = "D:\\NOVA-CI\\VisualStudio\\VC\\Auxiliary\\Build\\vcvars64.bat"
+          if (-not (Test-Path $vcvars)) {
+            throw "MSVC environment setup script was not found: $vcvars"
+          }
+          $capture = Join-Path $env:TEMP "nova-msvc-env.cmd"
+          Set-Content -Path $capture -Encoding ASCII -Value "@echo off`r`ncall `"$vcvars`"`r`nif errorlevel 1 exit /b %errorlevel%`r
+set"
+          $environment = & $env:ComSpec /d /c "`"$capture`""
+          if ($LASTEXITCODE -ne 0) {
+            throw "MSVC environment initialization failed with exit code $LASTEXITCODE"
+          }
+          foreach ($line in $environment) {
+            if ($line -match "^(PATH|INCLUDE|LIB|LIBPATH|VCToolsInstallDir|VCINSTALLDIR|WindowsSdkDir|WindowsSDKVersion|WindowsSDKLibVersion|UniversalCRTSdkDir|UCRTVersion)=(.*)$") {
+              $name = $Matches[1]
+              $value = $Matches[2]
+              Set-Item -Path "Env:$name" -Value $value
+              Add-Content -Path $env:GITHUB_ENV -Value "$name=$value"
+            }
+          }
+          if (-not (Get-Command link.exe -ErrorAction SilentlyContinue)) {
+            throw "MSVC linker is still not available after initializing vcvars64.bat"
+          }
+          link.exe 2>&1 | Select-Object -First 2
       - name: Inspect QEMU accelerator capabilities
         shell: powershell -NoProfile -ExecutionPolicy Bypass -File {0}
         run: |
