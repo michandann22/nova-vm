@@ -1031,7 +1031,10 @@ fn launch_detached(spec: &VmSpec, plan: &QemuLaunchPlan) -> Result<(), String> {
                     spec.name, existing.process_id
                 ));
             }
-            "stopped (process ID not found)" => {
+            "stopped (process ID not found)" if launch_record_replacement_allowed(
+                verify_process_identity(existing),
+            ) =>
+            {
                 registry.remove(&spec.name);
             }
             "stale (process identity does not match; refusing to treat it as this VM)" => {
@@ -1321,8 +1324,12 @@ vcpu_count = 2
 
     #[test]
     fn detached_launch_replaces_only_definitively_stopped_records() {
-        assert!(launch_record_replacement_allowed("stopped (process ID not found)"));
-        assert!(!launch_record_replacement_allowed("running (process identity verified)"));
+        assert!(launch_record_replacement_allowed(
+            "stopped (process ID not found)"
+        ));
+        assert!(!launch_record_replacement_allowed(
+            "running (process identity verified)"
+        ));
         assert!(!launch_record_replacement_allowed(
             "stale (process identity does not match; refusing to treat it as this VM)"
         ));
