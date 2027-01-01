@@ -50,6 +50,14 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Upload Windows desktop build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-desktop-${{ runner.os }}
+          path: target/release/nova-desktop*
+          if-no-files-found: error
+          retention-days: 14
+
   whpx-runtime:
     name: Windows WHPX runtime validation
     needs: test
