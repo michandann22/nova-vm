@@ -585,9 +585,9 @@ fn qmp_guest_state(response: &str) -> Option<String> {
     let value = value.trim_start().strip_prefix('"')?;
     let state = value.split('"').next()?;
     match state {
-        "running" | "paused" | "prelaunch" | "inmigrate" | "internal-error"
-        | "io-error" | "suspended" | "watchdog" | "guest-panicked" | "postmigrate"
-        | "finish-migrate" | "restore-vm" | "shutdown" | "colo" => Some(state.to_string()),
+        "running" | "paused" | "prelaunch" | "inmigrate" | "internal-error" | "io-error"
+        | "suspended" | "watchdog" | "guest-panicked" | "postmigrate" | "finish-migrate"
+        | "restore-vm" | "shutdown" | "colo" => Some(state.to_string()),
         _ => None,
     }
 }
@@ -1223,10 +1223,7 @@ vcpu_count = 2
             qmp_guest_state(r#"{"return":{"status":"running"}}"#).as_deref(),
             Some("running")
         );
-        assert_eq!(
-            qmp_guest_state(r#"{"return":{"status":"mystery"}}"#),
-            None
-        );
+        assert_eq!(qmp_guest_state(r#"{"return":{"status":"mystery"}}"#), None);
         assert_eq!(
             qmp_guest_state(r#"{"error":{"class":"CommandNotFound"}}"#),
             None
