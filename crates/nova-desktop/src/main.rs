@@ -56,7 +56,9 @@ impl Default for NovaDesktop {
         let (saved_qemu, saved_qemu_img) = load_qemu_settings();
         let qemu_executable = saved_qemu.or_else(|| discover_qemu_executable());
         let qemu_img_executable = saved_qemu_img.or_else(|| {
-            qemu_executable.as_deref().and_then(sibling_qemu_img)
+            qemu_executable
+                .as_deref()
+                .and_then(sibling_qemu_img)
                 .or_else(discover_qemu_img_executable)
         });
         let mut app = Self {
@@ -65,8 +67,20 @@ impl Default for NovaDesktop {
             vm_name: "nova-demo".into(),
             memory_mib: "2048".into(),
             vcpu_count: "2".into(),
-            qemu_executable: qemu_executable.unwrap_or_else(|| if cfg!(windows) { "qemu-system-x86_64.exe".into() } else { "qemu-system-x86_64".into() }),
-            qemu_img_executable: qemu_img_executable.unwrap_or_else(|| if cfg!(windows) { "qemu-img.exe".into() } else { "qemu-img".into() }),
+            qemu_executable: qemu_executable.unwrap_or_else(|| {
+                if cfg!(windows) {
+                    "qemu-system-x86_64.exe".into()
+                } else {
+                    "qemu-system-x86_64".into()
+                }
+            }),
+            qemu_img_executable: qemu_img_executable.unwrap_or_else(|| {
+                if cfg!(windows) {
+                    "qemu-img.exe".into()
+                } else {
+                    "qemu-img".into()
+                }
+            }),
             qemu_setup_output: "QEMU tools have not been verified yet.".into(),
             disk_image: "images/nova-demo.qcow2".into(),
             disk_size: "20G".into(),
@@ -462,19 +476,32 @@ fn qemu_settings_path() -> Option<PathBuf> {
 }
 
 fn load_qemu_settings() -> (Option<String>, Option<String>) {
-    let Some(path) = qemu_settings_path() else { return (None, None) };
-    let Ok(content) = std::fs::read_to_string(path) else { return (None, None) };
+    let Some(path) = qemu_settings_path() else {
+        return (None, None);
+    };
+    let Ok(content) = std::fs::read_to_string(path) else {
+        return (None, None);
+    };
     let mut lines = content.lines();
-    let system = lines.next().filter(|value| !value.trim().is_empty()).map(str::to_owned);
-    let image = lines.next().filter(|value| !value.trim().is_empty()).map(str::to_owned);
+    let system = lines
+        .next()
+        .filter(|value| !value.trim().is_empty())
+        .map(str::to_owned);
+    let image = lines
+        .next()
+        .filter(|value| !value.trim().is_empty())
+        .map(str::to_owned);
     (system, image)
 }
 
 fn save_qemu_settings(system: &str, image: &str) -> Result<PathBuf, String> {
-    let path = qemu_settings_path().ok_or_else(|| "no per-user application data directory is available".to_owned())?;
-    let parent = path.parent().ok_or_else(|| "settings path has no parent directory".to_owned())?;
+    let path = qemu_settings_path()
+        .ok_or_else(|| "no per-user application data directory is available".to_owned())?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| "settings path has no parent directory".to_owned())?;
     std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    let content = format!("{}\\n{}\\n", system.trim(), image.trim());
+    let content = format!("{}\n{}\n", system.trim(), image.trim());
     std::fs::write(&path, content).map_err(|error| error.to_string())?;
     Ok(path)
 }
@@ -482,7 +509,9 @@ fn save_qemu_settings(system: &str, image: &str) -> Result<PathBuf, String> {
 fn executable_on_path(name: &str) -> Option<PathBuf> {
     let candidate = Path::new(name);
     if candidate.components().count() > 1 && candidate.is_file() {
-        return std::fs::canonicalize(candidate).ok().or_else(|| Some(candidate.to_path_buf()));
+        return std::fs::canonicalize(candidate)
+            .ok()
+            .or_else(|| Some(candidate.to_path_buf()));
     }
     for directory in std::env::split_paths(&std::env::var_os("PATH")?) {
         let path = directory.join(name);
@@ -501,8 +530,11 @@ fn qemu_install_candidates(name: &str) -> Vec<PathBuf> {
     if let Ok(program_files_x86) = std::env::var("ProgramFiles(x86)") {
         paths.push(PathBuf::from(program_files_x86).join("qemu").join(name));
     }
-    paths.push(PathBuf::from(r"C:\\QEMU").join(name));
-    if let Some(parent) = std::env::current_exe().ok().and_then(|path| path.parent().map(Path::to_path_buf)) {
+    paths.push(PathBuf::from(r"C:\QEMU").join(name));
+    if let Some(parent) = std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(Path::to_path_buf))
+    {
         paths.push(parent.join(name));
     }
     paths
@@ -516,7 +548,11 @@ fn discover_named_qemu_tool(name: &str) -> Option<String> {
 }
 
 fn discover_qemu_executable() -> Option<String> {
-    discover_named_qemu_tool(if cfg!(windows) { "qemu-system-x86_64.exe" } else { "qemu-system-x86_64" })
+    discover_named_qemu_tool(if cfg!(windows) {
+        "qemu-system-x86_64.exe"
+    } else {
+        "qemu-system-x86_64"
+    })
 }
 
 fn discover_qemu_img_executable() -> Option<String> {
@@ -534,7 +570,9 @@ fn verify_executable(executable: &str, args: &[&str]) -> Result<String, String> 
     if executable.is_empty() {
         return Err("no executable path is configured".into());
     }
-    let output = Command::new(executable).args(args).output()
+    let output = Command::new(executable)
+        .args(args)
+        .output()
         .map_err(|error| format!("could not start '{executable}': {error}"))?;
     if !output.status.success() {
         return Err(format!("'{executable}' exited with {}", output.status));
