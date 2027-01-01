@@ -75,14 +75,20 @@ impl VmRegistry {
                 std::process::id(),
                 id
             ));
-            match OpenOptions::new().write(true).create_new(true).open(&temporary) {
+            match OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temporary)
+            {
                 Ok(file) => break (temporary, file),
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
                 Err(error) => return Err(error),
             }
         };
 
-        let write_result = file.write_all(content.as_bytes()).and_then(|()| file.sync_all());
+        let write_result = file
+            .write_all(content.as_bytes())
+            .and_then(|()| file.sync_all());
         drop(file);
         if let Err(error) = write_result {
             let _ = fs::remove_file(&temporary);
@@ -213,7 +219,10 @@ mod tests {
             .filter_map(Result::ok)
             .filter(|entry| {
                 entry.file_name().to_string_lossy().starts_with(&prefix)
-                    && entry.path().extension().is_some_and(|extension| extension == "tmp")
+                    && entry
+                        .path()
+                        .extension()
+                        .is_some_and(|extension| extension == "tmp")
             })
             .collect();
         assert!(leftovers.is_empty(), "staging files were left behind");
