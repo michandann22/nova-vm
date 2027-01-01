@@ -30,6 +30,7 @@ struct NovaDesktop {
     config_path: String,
     registry_output: String,
     message: String,
+    pending_confirmation: Option<(String, String)>,
     last_refresh: Instant,
 }
 
@@ -41,6 +42,7 @@ impl Default for NovaDesktop {
             config_path: String::new(),
             registry_output: String::new(),
             message: "Connect to the NOVA CLI, then refresh your VM registry.".into(),
+            pending_confirmation: None,
             last_refresh: Instant::now() - Duration::from_secs(10),
         };
         app.refresh();
@@ -77,6 +79,20 @@ impl NovaDesktop {
                 self.message = "VM registry refreshed.".into();
             }
             Err(error) => self.message = error,
+        }
+    }
+
+    fn request_vm_action(&mut self, action: &str, name: &str) {
+        if requires_confirmation(action) {
+            self.pending_confirmation = Some((action.to_owned(), name.to_owned()));
+        } else {
+            self.execute_vm_action(action, name);
+        }
+    }
+
+    fn confirm_vm_action(&mut self) {
+        if let Some((action, name)) = self.pending_confirmation.take() {
+            self.execute_vm_action(&action, &name);
         }
     }
 
@@ -130,6 +146,10 @@ impl NovaDesktop {
     }
 }
 
+fn requires_confirmation(action: &str) -> bool {
+    matches!(action, "stop" | "restart" | "forget")
+}
+
 fn default_cli_path() -> PathBuf {
     let sibling = std::env::current_exe()
         .ok()
@@ -163,6 +183,12 @@ impl eframe::App for NovaDesktop {
                 ui.separator();
                 ui.label("Windows desktop manager");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Recover registry").clicked() {
+                        match self.run_cli(&["vm", "recover"]) {
+                            Ok(output) => self.message = output,
+                            Err(error) => self.message = error,
+                        }
+                    }
                     if ui.button("Refresh").clicked() {
                         self.refresh();
                     }
@@ -230,7 +256,7 @@ impl eframe::App for NovaDesktop {
                                     ("Stop", "stop"),
                                 ] {
                                     if ui.button(label).clicked() {
-                                        self.execute_vm_action(action, &row.name);
+                                        self.request_vm_action(action, &row.name);
                                     }
                                 }
                                 if ui.button("Inspect").clicked() {
@@ -244,6 +270,9 @@ impl eframe::App for NovaDesktop {
                                         Ok(output) => self.message = output,
                                         Err(error) => self.message = error,
                                     }
+                                }
+                                if ui.button("Forget").clicked() {
+                                    self.request_vm_action("forget", &row.name);
                                 }
                             });
                         });
@@ -261,6 +290,30 @@ impl eframe::App for NovaDesktop {
                     ui.label(&self.message);
                 });
         });
+
+        if let Some((action, name)) = self.pending_confirmation.clone() {
+            egui::Window::new("Confirm VM action")
+                .collapsible(false)
+                .resizable(false)
+                .show(ui.ctx(), |ui| {
+                    ui.label(format!("Are you sure you want to {action} VM '{name}'?"));
+                    if action == "stop" {
+                        ui.label("The guest will be asked to shut down; NOVA may force-stop it after the timeout.");
+                    } else if action == "restart" {
+                        ui.label("The VM will be shut down and started again using its saved launch arguments.");
+                    } else if action == "forget" {
+                        ui.label("This removes registry metadata only. It does not delete the VM disk or other files.");
+                    }
+                    ui.horizontal(|ui| {
+                        if ui.button("Confirm").clicked() {
+                            self.confirm_vm_action();
+                        }
+                        if ui.button("Cancel").clicked() {
+                            self.pending_confirmation = None;
+                        }
+                    });
+                });
+        }
     }
 }
 
@@ -269,12 +322,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_disruptive_vm_actions_require_confirmation() {
+        assert!(requires_confirmation("stop"));
+        assert!(requires_confirmation("restart"));
+        assert!(requires_confirmation("forget"));
+        assert!(!requires_confirmation("pause"));
+        assert!(!requires_confirmation("resume"));
+    }
+
+    #[test]
     fn parses_registered_vm_rows() {
         let app = NovaDesktop {
             cli_path: "nova-cli.exe".into(),
             config_path: String::new(),
             registry_output: "VM registry: C:\\NOVA\\registry.toml\nRegistered VMs:\n- dev-box | PID 1234 | C:\\qemu.exe | running (process identity verified)\n".into(),
             message: String::new(),
+            pending_confirmation: None,
             last_refresh: Instant::now(),
         };
         let rows = app.rows();
