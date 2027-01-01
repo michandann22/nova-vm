@@ -561,6 +561,13 @@ mod tests {
         let app = NovaDesktop {
             cli_path: "nova-cli.exe".into(),
             config_path: String::new(),
+            vm_name: String::new(),
+            memory_mib: "2048".into(),
+            vcpu_count: "2".into(),
+            qemu_executable: String::new(),
+            disk_image: String::new(),
+            disk_format: "qcow2".into(),
+            accelerator: "tcg".into(),
             host_output: String::new(),
             registry_output: "VM registry: path\nNo VMs are registered.\n".into(),
             message: String::new(),
