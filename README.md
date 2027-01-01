@@ -98,7 +98,7 @@ nova vm status nova-demo
 nova vm inspect nova-demo
 ```
 
-NOVA stores the QEMU executable, exact launch arguments, process ID, process start time, and a loopback-only QMP control port in the per-user registry. The CLI can therefore rediscover and manage a still-running VM after the CLI itself is closed or restarted. A detached launch refuses to overwrite a running, stale, or unverified record; it replaces only a record whose process is definitively absent, preserving ambiguous records for manual inspection. Stop a detached VM with:
+NOVA stores the QEMU executable, exact launch arguments, process ID, process start time, and a loopback-only QMP control port in the per-user registry. Registry updates are staged in uniquely created files, flushed before publication, and atomically renamed into place to avoid partial-file writes and temporary-file collisions between concurrent NOVA processes. The CLI can therefore rediscover and manage a still-running VM after the CLI itself is closed or restarted. A detached launch refuses to overwrite a running, stale, or unverified record; it replaces only a record whose process is definitively absent, preserving ambiguous records for manual inspection. Stop a detached VM with:
 
 ```bash
 nova vm stop nova-demo
