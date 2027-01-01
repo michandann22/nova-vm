@@ -135,7 +135,7 @@ impl NovaDesktop {
         match self.validate_config(&config) {
             Ok(_) => {}
             Err(error) => {
-                self.message = format!("Configuration validation failed; VM was not launched.\\n{error}");
+                self.message = format!("Configuration validation failed; VM was not launched.\n{error}");
                 return;
             }
         }
@@ -246,7 +246,7 @@ impl eframe::App for NovaDesktop {
                         } else {
                             self.message = match self.validate_config(&config) {
                                 Ok(output) => output,
-                                Err(error) => format!("Configuration validation failed.\\n{error}"),
+                                Err(error) => format!("Configuration validation failed.\n{error}"),
                             };
                         }
                     }
