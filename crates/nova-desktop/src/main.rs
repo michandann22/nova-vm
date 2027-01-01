@@ -18,8 +18,7 @@ fn main() -> eframe::Result {
     // some Windows drivers. Restrict backend initialization to Direct3D 12 so
     // wgpu never loads or probes the Vulkan driver on Windows.
     #[cfg(target_os = "windows")]
-    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) =
-        &mut options.wgpu_options.wgpu_setup
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup
     {
         setup.instance_descriptor.backends = eframe::wgpu::Backends::DX12;
     }
@@ -1089,18 +1088,19 @@ mod tests {
     #[test]
     fn windows_wgpu_backend_excludes_vulkan() {
         let mut options = eframe::NativeOptions::default();
-        if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) =
-            &mut options.wgpu_options.wgpu_setup
+        if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup
         {
             setup.instance_descriptor.backends = eframe::wgpu::Backends::DX12;
             assert_eq!(
                 setup.instance_descriptor.backends,
                 eframe::wgpu::Backends::DX12
             );
-            assert!(!setup
-                .instance_descriptor
-                .backends
-                .contains(eframe::wgpu::Backends::VULKAN));
+            assert!(
+                !setup
+                    .instance_descriptor
+                    .backends
+                    .contains(eframe::wgpu::Backends::VULKAN)
+            );
         } else {
             panic!("expected eframe to create a new wgpu instance");
         }
