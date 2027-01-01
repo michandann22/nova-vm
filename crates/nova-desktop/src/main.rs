@@ -144,18 +144,18 @@ impl NovaDesktop {
             self.message = "Choose a supported disk format and Windows accelerator.".into();
             return;
         }
-        let config = build_config_text(
+        let config = build_config_text(ConfigTextOptions {
             name,
-            memory,
-            vcpus,
-            qemu,
-            disk,
-            &self.disk_format,
-            &self.accelerator,
-            &self.firmware_path,
-            &self.cpu_model,
-            self.disk_read_only,
-        );
+            memory_mib: memory,
+            vcpu_count: vcpus,
+            qemu_executable: qemu,
+            disk_image: disk,
+            disk_format: &self.disk_format,
+            accelerator: &self.accelerator,
+            firmware_path: &self.firmware_path,
+            cpu_model: &self.cpu_model,
+            disk_read_only: self.disk_read_only,
+        });
         let result = (|| -> Result<(), String> {
             let mut file = OpenOptions::new()
                 .write(true)
@@ -257,39 +257,44 @@ impl NovaDesktop {
     }
 }
 
-fn build_config_text(
-    name: &str,
+struct ConfigTextOptions<'a> {
+    name: &'a str,
     memory_mib: u32,
     vcpu_count: u16,
-    qemu_executable: &str,
-    disk_image: &str,
-    disk_format: &str,
-    accelerator: &str,
-    firmware_path: &str,
-    cpu_model: &str,
+    qemu_executable: &'a str,
+    disk_image: &'a str,
+    disk_format: &'a str,
+    accelerator: &'a str,
+    firmware_path: &'a str,
+    cpu_model: &'a str,
     disk_read_only: bool,
-) -> String {
+}
+
+fn build_config_text(options: ConfigTextOptions<'_>) -> String {
     let mut config = format!(
-        "name = {}\nworkload = \"system_vm\"\nmemory_mib = {}\nvcpu_count = {}\nqemu_executable = {}\ndisk_image = {}\ndisk_format = {}\nmachine_type = \"q35\"\naccelerator = {}\n",
-        toml_string(name),
-        memory_mib,
-        vcpu_count,
-        toml_string(qemu_executable),
-        toml_string(disk_image),
-        toml_string(disk_format),
-        toml_string(accelerator)
+        "name = {}\\nworkload = \"system_vm\"\\nmemory_mib = {}\\nvcpu_count = {}\\nqemu_executable = {}\\ndisk_image = {}\\ndisk_format = {}\\nmachine_type = \"q35\"\\naccelerator = {}\\n",
+        toml_string(options.name),
+        options.memory_mib,
+        options.vcpu_count,
+        toml_string(options.qemu_executable),
+        toml_string(options.disk_image),
+        toml_string(options.disk_format),
+        toml_string(options.accelerator)
     );
-    if !firmware_path.trim().is_empty() {
+    if !options.firmware_path.trim().is_empty() {
         config.push_str(&format!(
-            "firmware = {}\n",
-            toml_string(firmware_path.trim())
+            "firmware = {}\\n",
+            toml_string(options.firmware_path.trim())
         ));
     }
-    if !cpu_model.trim().is_empty() {
-        config.push_str(&format!("cpu_model = {}\n", toml_string(cpu_model.trim())));
+    if !options.cpu_model.trim().is_empty() {
+        config.push_str(&format!(
+            "cpu_model = {}\\n",
+            toml_string(options.cpu_model.trim())
+        ));
     }
-    if disk_read_only {
-        config.push_str("disk_read_only = true\n");
+    if options.disk_read_only {
+        config.push_str("disk_read_only = true\\n");
     }
     config
 }
@@ -569,18 +574,18 @@ mod tests {
 
     #[test]
     fn config_builder_omits_unset_advanced_options() {
-        let config = build_config_text(
-            "test-vm",
-            2048,
-            2,
-            "qemu-system-x86_64",
-            "guest.qcow2",
-            "qcow2",
-            "tcg",
-            "",
-            "  ",
-            false,
-        );
+        let config = build_config_text(ConfigTextOptions {
+            name: "test-vm",
+            memory_mib: 2048,
+            vcpu_count: 2,
+            qemu_executable: "qemu-system-x86_64",
+            disk_image: "guest.qcow2",
+            disk_format: "qcow2",
+            accelerator: "tcg",
+            firmware_path: "",
+            cpu_model: "  ",
+            disk_read_only: false,
+        });
         assert!(!config.contains("firmware ="));
         assert!(!config.contains("cpu_model ="));
         assert!(!config.contains("disk_read_only"));
@@ -588,18 +593,18 @@ mod tests {
 
     #[test]
     fn config_builder_includes_and_escapes_advanced_options() {
-        let config = build_config_text(
-            "test-vm",
-            2048,
-            2,
-            "qemu-system-x86_64",
-            "guest.qcow2",
-            "qcow2",
-            "whpx",
-            "C:\\firmware\\OVMF_CODE.fd",
-            "max",
-            true,
-        );
+        let config = build_config_text(ConfigTextOptions {
+            name: "test-vm",
+            memory_mib: 2048,
+            vcpu_count: 2,
+            qemu_executable: "qemu-system-x86_64",
+            disk_image: "guest.qcow2",
+            disk_format: "qcow2",
+            accelerator: "whpx",
+            firmware_path: "C:\\firmware\\OVMF_CODE.fd",
+            cpu_model: "max",
+            disk_read_only: true,
+        });
         assert!(config.contains("firmware = \"C:\\\\firmware\\\\OVMF_CODE.fd\""));
         assert!(config.contains("cpu_model = \"max\""));
         assert!(config.contains("disk_read_only = true"));
