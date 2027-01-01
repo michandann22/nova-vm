@@ -123,6 +123,19 @@ fn main() {
                     }
                 }
             }
+            Some("guest-status") => {
+                let Some(name) = args.next() else {
+                    eprintln!("usage: nova vm guest-status <name>");
+                    std::process::exit(2);
+                };
+                match vm_guest_status(&name) {
+                    Ok(output) => print!("{output}"),
+                    Err(error) => {
+                        eprintln!("Could not query guest status for {name}: {error}");
+                        std::process::exit(1);
+                    }
+                }
+            }
             Some("stop") => {
                 let Some(name) = args.next() else {
                     eprintln!("usage: nova vm stop <name>");
@@ -184,7 +197,7 @@ fn main() {
             },
             _ => {
                 eprintln!(
-                    "usage: nova vm <list|inspect <name>|status <name>|pause <name>|resume <name>|stop <name>|restart <name>|recover>"
+                    "usage: nova vm <list|inspect <name>|status <name>|guest-status <name>|pause <name>|resume <name>|stop <name>|restart <name>|recover>"
                 );
                 std::process::exit(2);
             }
@@ -246,6 +259,7 @@ fn main() {
             println!("  nova vm list");
             println!("  nova vm inspect <name>");
             println!("  nova vm status <name>");
+            println!("  nova vm guest-status <name>");
             println!("  nova vm pause <name>");
             println!("  nova vm resume <name>");
             println!("  nova vm stop <name>");
@@ -331,6 +345,31 @@ fn vm_status(name: &str) -> Result<String, String> {
         record.process_id,
         verify_process_identity(record)
     ))
+}
+
+/// Query QEMU's guest execution state without changing the VM.
+fn vm_guest_status(name: &str) -> Result<String, String> {
+    let path = default_registry_path().map_err(|error| error.to_string())?;
+    let registry = VmRegistry::load(&path).map_err(|error| error.to_string())?;
+    let record = registry
+        .get(name)
+        .ok_or_else(|| format!("VM \"{name}\" is not registered"))?;
+    if verify_process_identity(record) != "running (process identity verified)" {
+        return Err(format!(
+            "VM \"{name}\" is not running with a verified process identity"
+        ));
+    }
+    let port = record
+        .qmp_port
+        .ok_or_else(|| format!("VM \"{name}\" has no QMP control endpoint"))?;
+    let state = send_qmp_query_status(port)
+        .ok_or_else(|| "QMP query-status failed or returned an invalid guest state".to_string())?;
+    if verify_process_identity(record) != "running (process identity verified)" {
+        return Err(format!(
+            "VM \"{name}\" process identity changed while querying guest status"
+        ));
+    }
+    Ok(format!("VM: {}\nGuest state: {}\n", record.name, state))
 }
 
 fn verify_process_identity(record: &nova_core::VmRecord) -> &'static str {
@@ -484,9 +523,17 @@ fn send_qmp_powerdown(port: u16) -> bool {
     send_qmp_command(port, "system_powerdown")
 }
 
-/// Send a QMP command after negotiating capabilities with the local QEMU endpoint.
-/// The command is selected internally from NOVA's fixed lifecycle command set.
+/// Send a fixed NOVA-selected QMP command and return its JSON response object.
 fn send_qmp_command(port: u16, command: &str) -> bool {
+    send_qmp_request(port, command).is_some()
+}
+
+fn send_qmp_query_status(port: u16) -> Option<String> {
+    let response = send_qmp_request(port, "query-status")?;
+    qmp_guest_state(&response)
+}
+
+fn send_qmp_request(port: u16, command: &str) -> Option<String> {
     let address = format!("127.0.0.1:{port}");
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut stream = loop {
@@ -495,45 +542,53 @@ fn send_qmp_command(port: u16, command: &str) -> bool {
             Err(_) if Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(100));
             }
-            Err(_) => return false,
+            Err(_) => return None,
         }
     };
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
-    let reader_stream = match stream.try_clone() {
-        Ok(value) => value,
-        Err(_) => return false,
-    };
+    let reader_stream = stream.try_clone().ok()?;
     let mut reader = BufReader::new(reader_stream);
     let mut line = String::new();
     if reader.read_line(&mut line).is_err() || !line.contains("\"QMP\"") {
-        return false;
+        return None;
     }
 
     if writeln!(stream, "{{\"execute\":\"qmp_capabilities\"}}").is_err() {
-        return false;
+        return None;
     }
-    if !read_qmp_reply(&mut reader) {
-        return false;
-    }
+    read_qmp_reply(&mut reader)?;
     if writeln!(stream, "{{\"execute\":\"{command}\"}}").is_err() {
-        return false;
+        return None;
     }
     read_qmp_reply(&mut reader)
 }
 
-fn read_qmp_reply(reader: &mut BufReader<TcpStream>) -> bool {
+fn read_qmp_reply(reader: &mut BufReader<TcpStream>) -> Option<String> {
     loop {
         let mut line = String::new();
         if reader.read_line(&mut line).is_err() {
-            return false;
+            return None;
         }
         if line.contains("\"error\"") {
-            return false;
+            return None;
         }
         if line.contains("\"return\"") {
-            return true;
+            return Some(line);
         }
+    }
+}
+
+/// Extract the QMP query-status "status" string from its return object.
+fn qmp_guest_state(response: &str) -> Option<String> {
+    let (_, value) = response.split_once("\"status\":")?;
+    let value = value.trim_start().strip_prefix('"')?;
+    let state = value.split('"').next()?;
+    match state {
+        "running" | "paused" | "prelaunch" | "inmigrate" | "internal-error"
+        | "io-error" | "suspended" | "watchdog" | "guest-panicked" | "postmigrate"
+        | "finish-migrate" | "restore-vm" | "shutdown" | "colo" => Some(state.to_string()),
+        _ => None,
     }
 }
 
@@ -1131,6 +1186,51 @@ vcpu_count = 2
             assert!(send_qmp_command(port, expected));
             server.join().unwrap();
         }
+    }
+
+    #[test]
+    fn qmp_guest_status_queries_and_reports_running_or_paused_state() {
+        for expected in ["running", "paused"] {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let expected_state = expected.to_string();
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                writeln!(stream, r#"{"QMP":{"version":{},"capabilities":[]}}"#).unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut command = String::new();
+                reader.read_line(&mut command).unwrap();
+                assert!(command.contains("qmp_capabilities"));
+                writeln!(stream, r#"{"return":{}}"#).unwrap();
+                command.clear();
+                reader.read_line(&mut command).unwrap();
+                assert!(command.contains("query-status"));
+                writeln!(
+                    stream,
+                    r#"{"return":{"status":"{}","running":true}}"#,
+                    expected_state
+                )
+                .unwrap();
+            });
+            assert_eq!(send_qmp_query_status(port).as_deref(), Some(expected));
+            server.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn qmp_guest_status_rejects_errors_and_unknown_states() {
+        assert_eq!(
+            qmp_guest_state(r#"{"return":{"status":"running"}}"#).as_deref(),
+            Some("running")
+        );
+        assert_eq!(
+            qmp_guest_state(r#"{"return":{"status":"mystery"}}"#),
+            None
+        );
+        assert_eq!(
+            qmp_guest_state(r#"{"error":{"class":"CommandNotFound"}}"#),
+            None
+        );
     }
 
     #[test]
