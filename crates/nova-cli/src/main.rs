@@ -188,6 +188,19 @@ fn main() {
                     }
                 }
             }
+            Some("forget") => {
+                let Some(name) = args.next() else {
+                    eprintln!("usage: nova vm forget <name>");
+                    std::process::exit(2);
+                };
+                match vm_forget(&name) {
+                    Ok(output) => print!("{output}"),
+                    Err(error) => {
+                        eprintln!("Could not forget VM {name}: {error}");
+                        std::process::exit(1);
+                    }
+                }
+            },
             Some("recover") => match vm_recover() {
                 Ok(output) => print!("{output}"),
                 Err(error) => {
@@ -197,7 +210,7 @@ fn main() {
             },
             _ => {
                 eprintln!(
-                    "usage: nova vm <list|inspect <name>|status <name>|guest-status <name>|pause <name>|resume <name>|stop <name>|restart <name>|recover>"
+                    "usage: nova vm <list|inspect <name>|status <name>|guest-status <name>|pause <name>|resume <name>|stop <name>|restart <name>|recover|forget <name>>"
                 );
                 std::process::exit(2);
             }
@@ -265,6 +278,7 @@ fn main() {
             println!("  nova vm stop <name>");
             println!("  nova vm restart <name>");
             println!("  nova vm recover");
+            println!("  nova vm forget <name>");
         }
     }
 }
@@ -313,6 +327,31 @@ fn vm_recover() -> Result<String, String> {
         ));
     }
     Ok(output)
+}
+
+/// Remove a registry entry only when the recorded PID is definitively absent.
+/// Running, stale, and unverified identities are deliberately preserved.
+fn vm_forget(name: &str) -> Result<String, String> {
+    let path = default_registry_path().map_err(|error| error.to_string())?;
+    let mut registry = VmRegistry::load(&path).map_err(|error| error.to_string())?;
+    let record = registry
+        .get(name)
+        .ok_or_else(|| format!("VM \"{name}\" is not registered"))?;
+    let state = verify_process_identity(record);
+    if !forget_allowed(state) {
+        return Err(format!(
+            "refusing to remove VM \"{name}\" because its process state is {state}; only a definitively stopped VM can be forgotten"
+        ));
+    }
+    registry.remove(name);
+    registry.save(&path).map_err(|error| {
+        format!("could not save VM registry at {}: {error}", path.display())
+    })?;
+    Ok(format!("Forgot stopped VM \"{name}\". Registry: {}\n", path.display()))
+}
+
+fn forget_allowed(state: &str) -> bool {
+    state == "stopped (process ID not found)"
 }
 
 fn recovery_description(state: &str, has_launch_args: bool) -> &'static str {
@@ -1265,6 +1304,21 @@ vcpu_count = 2
             &executable,
             100,
             Path::new("other.exe")
+        ));
+    }
+
+    #[test]
+    fn forget_only_allows_definitively_stopped_processes() {
+        assert!(forget_allowed("stopped (process ID not found)"));
+        assert!(!forget_allowed("running (process identity verified)"));
+        assert!(!forget_allowed(
+            "stale (process identity does not match; refusing to treat it as this VM)"
+        ));
+        assert!(!forget_allowed(
+            "unverified (registry record has no process start time)"
+        ));
+        assert!(!forget_allowed(
+            "unverified (operating system did not expose executable path)"
         ));
     }
 
