@@ -357,6 +357,10 @@ fn forget_allowed(state: &str) -> bool {
     state == "stopped (process ID not found)"
 }
 
+fn launch_record_replacement_allowed(state: &str) -> bool {
+    state == "stopped (process ID not found)"
+}
+
 fn recovery_description(state: &str, has_launch_args: bool) -> &'static str {
     match state {
         "running (process identity verified)" => {
@@ -1027,15 +1031,20 @@ fn launch_detached(spec: &VmSpec, plan: &QemuLaunchPlan) -> Result<(), String> {
                     spec.name, existing.process_id
                 ));
             }
-            "unverified (registry record has no process start time)"
-            | "unverified (operating system did not expose executable path)" => {
+            "stopped (process ID not found)" => {
+                registry.remove(&spec.name);
+            }
+            "stale (process identity does not match; refusing to treat it as this VM)" => {
                 return Err(format!(
-                    "VM \"{}\" has an existing unverified registry record; refusing to replace it",
+                    "VM \"{}\" has a stale registry record; refusing to replace it because the recorded PID belongs to a different process",
                     spec.name
                 ));
             }
             _ => {
-                registry.remove(&spec.name);
+                return Err(format!(
+                    "VM \"{}\" has an unverified registry record; refusing to replace it",
+                    spec.name
+                ));
             }
         }
     }
@@ -1307,6 +1316,21 @@ vcpu_count = 2
             &executable,
             100,
             Path::new("other.exe")
+        ));
+    }
+
+    #[test]
+    fn detached_launch_replaces_only_definitively_stopped_records() {
+        assert!(launch_record_replacement_allowed("stopped (process ID not found)"));
+        assert!(!launch_record_replacement_allowed("running (process identity verified)"));
+        assert!(!launch_record_replacement_allowed(
+            "stale (process identity does not match; refusing to treat it as this VM)"
+        ));
+        assert!(!launch_record_replacement_allowed(
+            "unverified (registry record has no process start time)"
+        ));
+        assert!(!launch_record_replacement_allowed(
+            "unverified (operating system did not expose executable path)"
         ));
     }
 
