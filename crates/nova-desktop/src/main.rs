@@ -1,7 +1,7 @@
 use eframe::egui;
+use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::fs::OpenOptions;
 use std::io::Write;
 use std::time::{Duration, Instant};
 
@@ -120,7 +120,8 @@ impl NovaDesktop {
         let memory = self.memory_mib.trim().parse::<u32>();
         let vcpus = self.vcpu_count.trim().parse::<u16>();
         if path.is_empty() || name.is_empty() || qemu.is_empty() || disk.is_empty() {
-            self.message = "Configuration path, VM name, QEMU executable, and disk image are required.".into();
+            self.message =
+                "Configuration path, VM name, QEMU executable, and disk image are required.".into();
             return;
         }
         let (Ok(memory), Ok(vcpus)) = (memory, vcpus) else {
@@ -148,24 +149,37 @@ disk_format = {}
 machine_type = \"q35\"
 accelerator = {}
 ",
-            toml_string(name), memory, vcpus, toml_string(qemu), toml_string(disk),
-            toml_string(&self.disk_format), toml_string(&self.accelerator)
+            toml_string(name),
+            memory,
+            vcpus,
+            toml_string(qemu),
+            toml_string(disk),
+            toml_string(&self.disk_format),
+            toml_string(&self.accelerator)
         );
         let result = (|| -> Result<(), String> {
             let mut file = OpenOptions::new()
                 .write(true)
                 .create_new(true)
                 .open(path)
-                .map_err(|error| format!("Could not create '{path}' without overwriting an existing file: {error}"))?;
-            file.write_all(config.as_bytes()).map_err(|error| format!("Could not write configuration: {error}"))?;
-            file.sync_all().map_err(|error| format!("Could not flush configuration: {error}"))?;
+                .map_err(|error| {
+                    format!(
+                        "Could not create '{path}' without overwriting an existing file: {error}"
+                    )
+                })?;
+            file.write_all(config.as_bytes())
+                .map_err(|error| format!("Could not write configuration: {error}"))?;
+            file.sync_all()
+                .map_err(|error| format!("Could not flush configuration: {error}"))?;
             Ok(())
         })();
         match result {
             Ok(()) => {
                 self.message = match self.validate_config(path) {
                     Ok(output) => format!("Configuration created and validated.\n{output}"),
-                    Err(error) => format!("Configuration was created at '{path}', but validation failed:\n{error}"),
+                    Err(error) => format!(
+                        "Configuration was created at '{path}', but validation failed:\n{error}"
+                    ),
                 };
             }
             Err(error) => self.message = error,
@@ -347,7 +361,11 @@ impl eframe::App for NovaDesktop {
                     .selected_text(&self.accelerator)
                     .show_ui(ui, |ui| {
                         ui.selectable_value(&mut self.accelerator, "tcg".into(), "TCG (software)");
-                        ui.selectable_value(&mut self.accelerator, "whpx".into(), "WHPX (hardware)");
+                        ui.selectable_value(
+                            &mut self.accelerator,
+                            "whpx".into(),
+                            "WHPX (hardware)",
+                        );
                     });
                 if ui.button("Create & validate configuration").clicked() {
                     self.generate_config();
@@ -368,7 +386,9 @@ impl eframe::App for NovaDesktop {
                         self.launch_config();
                     }
                 });
-                ui.small("The guest disk must already exist. Creating a config never overwrites a file.");
+                ui.small(
+                    "The guest disk must already exist. Creating a config never overwrites a file.",
+                );
                 ui.add_space(16.0);
                 ui.separator();
                 ui.heading("Host diagnostics");
