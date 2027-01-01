@@ -58,7 +58,7 @@ impl Default for NovaDesktop {
         let qemu_img_executable = saved_qemu_img.or_else(|| {
             qemu_executable
                 .as_deref()
-                .and_then(sibling_qemu_img)
+                .and_then(|path| sibling_qemu_img(Path::new(path)))
                 .or_else(discover_qemu_img_executable)
         });
         let mut app = Self {
@@ -179,7 +179,7 @@ impl NovaDesktop {
     fn test_whpx(&mut self) {
         self.refresh_host();
         match self.run_cli(&["qemu-check", self.qemu_executable.trim(), "whpx"]) {
-            Ok(output) => self.message = format!("WHPX runtime check passed.\\n{output}"),
+            Ok(output) => self.message = format!("WHPX runtime check passed.\n{output}"),
             Err(error) => {
                 self.message = format!(
                     "WHPX runtime check failed. Check the Windows Hypervisor Platform feature and QEMU WHPX support.\n{error}"
