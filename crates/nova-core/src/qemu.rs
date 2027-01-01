@@ -290,7 +290,10 @@ impl QemuProcess {
         log_path: impl AsRef<std::path::Path>,
     ) -> std::io::Result<Self> {
         let log_path = log_path.as_ref();
-        if let Some(parent) = log_path.parent().filter(|path| !path.as_os_str().is_empty()) {
+        if let Some(parent) = log_path
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
+        {
             std::fs::create_dir_all(parent)?;
         }
         let log = std::fs::OpenOptions::new()
