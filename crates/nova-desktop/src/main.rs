@@ -54,7 +54,7 @@ impl Default for NovaDesktop {
     fn default() -> Self {
         let cli_path = default_cli_path().to_string_lossy().into_owned();
         let (saved_qemu, saved_qemu_img) = load_qemu_settings();
-        let qemu_executable = saved_qemu.or_else(|| discover_qemu_executable());
+        let qemu_executable = saved_qemu.or_else(discover_qemu_executable);
         let qemu_img_executable = saved_qemu_img.or_else(|| {
             qemu_executable
                 .as_deref()
