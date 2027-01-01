@@ -37,6 +37,9 @@ struct NovaDesktop {
     disk_image: String,
     disk_format: String,
     accelerator: String,
+    firmware_path: String,
+    cpu_model: String,
+    disk_read_only: bool,
     registry_output: String,
     host_output: String,
     message: String,
@@ -57,6 +60,9 @@ impl Default for NovaDesktop {
             disk_image: "images/nova-demo.qcow2".into(),
             disk_format: "qcow2".into(),
             accelerator: "tcg".into(),
+            firmware_path: String::new(),
+            cpu_model: String::new(),
+            disk_read_only: false,
             registry_output: String::new(),
             host_output: String::new(),
             message: "Connect to the NOVA CLI, then refresh your VM registry.".into(),
@@ -138,24 +144,17 @@ impl NovaDesktop {
             self.message = "Choose a supported disk format and Windows accelerator.".into();
             return;
         }
-        let config = format!(
-            "name = {}
-workload = \"system_vm\"
-memory_mib = {}
-vcpu_count = {}
-qemu_executable = {}
-disk_image = {}
-disk_format = {}
-machine_type = \"q35\"
-accelerator = {}
-",
-            toml_string(name),
+        let config = build_config_text(
+            name,
             memory,
             vcpus,
-            toml_string(qemu),
-            toml_string(disk),
-            toml_string(&self.disk_format),
-            toml_string(&self.accelerator)
+            qemu,
+            disk,
+            &self.disk_format,
+            &self.accelerator,
+            &self.firmware_path,
+            &self.cpu_model,
+            self.disk_read_only,
         );
         let result = (|| -> Result<(), String> {
             let mut file = OpenOptions::new()
@@ -256,6 +255,46 @@ accelerator = {}
             })
             .collect()
     }
+}
+
+fn build_config_text(
+    name: &str,
+    memory_mib: u32,
+    vcpu_count: u16,
+    qemu_executable: &str,
+    disk_image: &str,
+    disk_format: &str,
+    accelerator: &str,
+    firmware_path: &str,
+    cpu_model: &str,
+    disk_read_only: bool,
+) -> String {
+    let mut config = format!(
+        "name = {}\nworkload = \"system_vm\"\nmemory_mib = {}\nvcpu_count = {}\nqemu_executable = {}\ndisk_image = {}\ndisk_format = {}\nmachine_type = \"q35\"\naccelerator = {}\n",
+        toml_string(name),
+        memory_mib,
+        vcpu_count,
+        toml_string(qemu_executable),
+        toml_string(disk_image),
+        toml_string(disk_format),
+        toml_string(accelerator)
+    );
+    if !firmware_path.trim().is_empty() {
+        config.push_str(&format!(
+            "firmware = {}\n",
+            toml_string(firmware_path.trim())
+        ));
+    }
+    if !cpu_model.trim().is_empty() {
+        config.push_str(&format!(
+            "cpu_model = {}\n",
+            toml_string(cpu_model.trim())
+        ));
+    }
+    if disk_read_only {
+        config.push_str("disk_read_only = true\n");
+    }
+    config
 }
 
 fn toml_string(value: &str) -> String {
@@ -365,6 +404,18 @@ impl eframe::App for NovaDesktop {
                             &mut self.accelerator,
                             "whpx".into(),
                             "WHPX (hardware)",
+                        );
+                    });
+                egui::CollapsingHeader::new("Advanced boot options")
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        ui.label("UEFI firmware image (optional)");
+                        ui.text_edit_singleline(&mut self.firmware_path);
+                        ui.label("QEMU CPU model (optional, e.g. max)");
+                        ui.text_edit_singleline(&mut self.cpu_model);
+                        ui.checkbox(
+                            &mut self.disk_read_only,
+                            "Attach guest disk read-only",
                         );
                     });
                 if ui.button("Create & validate configuration").clicked() {
@@ -523,6 +574,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn config_builder_omits_unset_advanced_options() {
+        let config = build_config_text(
+            "test-vm",
+            2048,
+            2,
+            "qemu-system-x86_64",
+            "guest.qcow2",
+            "qcow2",
+            "tcg",
+            "",
+            "  ",
+            false,
+        );
+        assert!(!config.contains("firmware ="));
+        assert!(!config.contains("cpu_model ="));
+        assert!(!config.contains("disk_read_only"));
+    }
+
+    #[test]
+    fn config_builder_includes_and_escapes_advanced_options() {
+        let config = build_config_text(
+            "test-vm",
+            2048,
+            2,
+            "qemu-system-x86_64",
+            "guest.qcow2",
+            "qcow2",
+            "whpx",
+            "C:\\firmware\\OVMF_CODE.fd",
+            "max",
+            true,
+        );
+        assert!(config.contains("firmware = \"C:\\\\firmware\\\\OVMF_CODE.fd\""));
+        assert!(config.contains("cpu_model = \"max\""));
+        assert!(config.contains("disk_read_only = true"));
+    }
+
+    #[test]
     fn toml_string_escapes_quotes_and_newlines() {
         assert_eq!(toml_string("guest\"name"), "\"guest\\\"name\"");
         assert_eq!(toml_string("line\nbreak"), "\"line\\nbreak\"");
@@ -563,6 +652,9 @@ mod tests {
             disk_image: String::new(),
             disk_format: "qcow2".into(),
             accelerator: "tcg".into(),
+            firmware_path: String::new(),
+            cpu_model: String::new(),
+            disk_read_only: false,
             host_output: String::new(),
             registry_output: "VM registry: C:\\NOVA\\registry.toml\nRegistered VMs:\n- dev-box | PID 1234 | C:\\qemu.exe | running (process identity verified)\n".into(),
             message: String::new(),
