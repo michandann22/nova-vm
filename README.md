@@ -137,7 +137,7 @@ To check the registry after a NOVA or host restart, run:
 nova vm recover
 ```
 
-Recovery verifies each saved process identity and reports running, stopped, stale, or unverified entries without terminating processes or deleting records. If the host rebooted, the old QEMU process is no longer running; a stopped entry with saved launch arguments can be explicitly started again with `nova vm restart <name>`. NOVA does not automatically boot VMs at login or claim to restore their in-memory state after a host reboot. Guest data persisted to the configured virtual disk remains available subject to the guest OS and filesystem's own recovery behavior.
+Recovery verifies each saved process identity and reports running, stopped, stale, or unverified entries without terminating processes or deleting records. If the host rebooted, the old QEMU process is no longer running; a stopped entry with saved launch arguments can be explicitly started again with `nova vm restart <name>`. NOVA does not automatically boot VMs at login or claim to restore their in-memory state after a host reboot. A definitively stopped VM can be removed from the registry with `nova vm forget <name>`; this only removes metadata and never deletes guest disks. NOVA refuses to forget a running, stale, or unverified process record so a PID-reuse or identity ambiguity cannot silently discard a potentially live VM. Guest data persisted to the configured virtual disk remains available subject to the guest OS and filesystem's own recovery behavior.
 
 
 ## Windows hardware-acceleration CI
