@@ -44,7 +44,10 @@ pub fn run_wasi_preview1_with_limits(
     run_limits: WasmRunLimits,
 ) -> Result<(), String> {
     if !module_path.is_file() {
-        return Err(format!("WebAssembly module is not a file: {}", module_path.display()));
+        return Err(format!(
+            "WebAssembly module is not a file: {}",
+            module_path.display()
+        ));
     }
     if run_limits.fuel == 0 || run_limits.memory_bytes == 0 {
         return Err("WASM fuel and memory limits must be greater than zero".into());
@@ -52,7 +55,8 @@ pub fn run_wasi_preview1_with_limits(
 
     let mut config = Config::new();
     config.consume_fuel(true);
-    let engine = Engine::new(&config).map_err(|error| format!("could not initialize Wasmtime: {error}"))?;
+    let engine =
+        Engine::new(&config).map_err(|error| format!("could not initialize Wasmtime: {error}"))?;
     let module = Module::from_file(&engine, module_path)
         .map_err(|error| format!("could not compile WebAssembly module: {error}"))?;
 
@@ -76,7 +80,8 @@ pub fn run_wasi_preview1_with_limits(
         .build();
     let mut store = Store::new(&engine, ApplicationState { wasi, limits });
     store.limiter(|state| &mut state.limits);
-    store.set_fuel(run_limits.fuel)
+    store
+        .set_fuel(run_limits.fuel)
         .map_err(|error| format!("could not apply WASM fuel limit: {error}"))?;
 
     let instance = linker
@@ -84,7 +89,10 @@ pub fn run_wasi_preview1_with_limits(
         .map_err(|error| format!("could not start WASM application: {error}"))?;
     let start = instance
         .get_typed_func::<(), ()>(&mut store, "_start")
-        .map_err(|error| format!("WASI command module does not export a compatible _start: {error}"))?;
-    start.call(&mut store, ())
+        .map_err(|error| {
+            format!("WASI command module does not export a compatible _start: {error}")
+        })?;
+    start
+        .call(&mut store, ())
         .map_err(|error| format!("WASM application failed: {error}"))
 }
