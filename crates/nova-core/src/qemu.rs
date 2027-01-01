@@ -40,6 +40,10 @@ impl QemuDiskFormat {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QemuBootConfig {
     pub disk_image: PathBuf,
+    /// Optional installer/live ISO attached as a read-only CD-ROM.
+    pub cdrom_iso: Option<PathBuf>,
+    /// Open QEMU's graphical display window instead of running headless.
+    pub display: bool,
     pub disk_format: QemuDiskFormat,
     /// Open the guest disk read-only when true.
     pub disk_read_only: bool,
@@ -103,6 +107,11 @@ impl QemuLaunchPlan {
                 "disk image path must not be empty".into(),
             ));
         }
+        if boot.cdrom_iso.as_ref().is_some_and(|path| path.as_os_str().is_empty()) {
+            return Err(QemuPlanError::InvalidBootConfig(
+                "CD-ROM ISO path must not be empty when supplied".into(),
+            ));
+        }
         if boot.machine_type.trim().is_empty() {
             return Err(QemuPlanError::InvalidBootConfig(
                 "machine type must not be empty".into(),
@@ -157,6 +166,9 @@ impl QemuLaunchPlan {
         }
 
         let mut args = base_args(spec);
+        if !boot.display {
+            args.extend(["-display".into(), "none".into()]);
+        }
         args.extend([
             "-accel".into(),
             boot.accelerator.as_str().into(),
@@ -174,12 +186,18 @@ impl QemuLaunchPlan {
                 }
             ),
             "-boot".into(),
-            "order=c".into(),
+            if boot.cdrom_iso.is_some() { "order=d".into() } else { "order=c".into() },
             "-serial".into(),
             "stdio".into(),
             "-monitor".into(),
             "none".into(),
         ]);
+        if let Some(iso) = &boot.cdrom_iso {
+            args.extend([
+                "-drive".into(),
+                format!("file={},media=cdrom,readonly=on", escape_drive_value(iso)),
+            ]);
+        }
         if let Some(cpu_model) = &boot.cpu_model {
             args.extend(["-cpu".into(), cpu_model.clone()]);
         }
@@ -221,8 +239,6 @@ fn base_args(spec: &VmSpec) -> Vec<String> {
         spec.memory_mib.to_string(),
         "-smp".into(),
         spec.vcpu_count.to_string(),
-        "-display".into(),
-        "none".into(),
         "-no-reboot".into(),
     ]
 }
@@ -424,6 +440,8 @@ mod tests {
     fn boot_config() -> QemuBootConfig {
         QemuBootConfig {
             disk_image: "guest.qcow2".into(),
+            cdrom_iso: None,
+            display: false,
             disk_format: QemuDiskFormat::Qcow2,
             disk_read_only: false,
             firmware: Some("OVMF_CODE.fd".into()),
@@ -568,6 +586,17 @@ mod tests {
                 .windows(2)
                 .any(|pair| pair == ["-serial", "stdio"])
         );
+    }
+
+    #[test]
+    fn attaches_installer_iso_read_only_and_boots_from_cdrom() {
+        let mut boot = boot_config();
+        boot.cdrom_iso = Some("installer.iso".into());
+        boot.display = true;
+        let plan = QemuLaunchPlan::from_spec_with_boot_config(&system_vm(), "qemu-system-x86_64", &boot).unwrap();
+        assert!(plan.args.windows(2).any(|pair| pair == ["-boot", "order=d"]));
+        assert!(plan.args.iter().any(|arg| arg == "file=installer.iso,media=cdrom,readonly=on"));
+        assert!(!plan.args.windows(2).any(|pair| pair == ["-display", "none"]));
     }
 
     #[test]
