@@ -286,10 +286,7 @@ fn build_config_text(
         ));
     }
     if !cpu_model.trim().is_empty() {
-        config.push_str(&format!(
-            "cpu_model = {}\n",
-            toml_string(cpu_model.trim())
-        ));
+        config.push_str(&format!("cpu_model = {}\n", toml_string(cpu_model.trim())));
     }
     if disk_read_only {
         config.push_str("disk_read_only = true\n");
@@ -413,10 +410,7 @@ impl eframe::App for NovaDesktop {
                         ui.text_edit_singleline(&mut self.firmware_path);
                         ui.label("QEMU CPU model (optional, e.g. max)");
                         ui.text_edit_singleline(&mut self.cpu_model);
-                        ui.checkbox(
-                            &mut self.disk_read_only,
-                            "Attach guest disk read-only",
-                        );
+                        ui.checkbox(&mut self.disk_read_only, "Attach guest disk read-only");
                     });
                 if ui.button("Create & validate configuration").clicked() {
                     self.generate_config();
