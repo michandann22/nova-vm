@@ -52,84 +52,38 @@ jobs:
 
   whpx-runtime:
     name: Windows WHPX runtime validation
+    needs: test
     if: vars.NOVA_WHPX_RUNNER_ENABLED == 'true' && github.event_name != 'pull_request'
     runs-on: [self-hosted, windows, whpx]
     timeout-minutes: 45
-    env:
-      CARGO_HOME: D:\\NOVA-CI\\cargo
-      RUSTUP_HOME: D:\\NOVA-CI\\rustup
-      TEMP: D:\\NOVA-CI\\temp
-      TMP: D:\\NOVA-CI\\temp
     steps:
       - name: Check out source
         uses: actions/checkout@v4
-      - name: Reuse or install stable Rust
-        shell: powershell -NoProfile -ExecutionPolicy Bypass -File {0}
-        run: |
-          New-Item -ItemType Directory -Force -Path $env:CARGO_HOME, $env:RUSTUP_HOME, $env:TEMP | Out-Null
-          Write-Host "Rust toolchain: $env:RUSTUP_HOME"
-          Write-Host "Cargo cache: $env:CARGO_HOME"
-          Write-Host "Temporary files: $env:TEMP"
-          $cargoBin = Join-Path $env:CARGO_HOME "bin"
-          $rustupExe = Join-Path $cargoBin "rustup.exe"
-          if (-not (Test-Path $rustupExe)) {
-            Write-Host "rustup is not installed in the persistent D: drive location; downloading installer."
-            $rustupInstaller = Join-Path $env:TEMP "rustup-init.exe"
-            Invoke-WebRequest -Uri "https://win.rustup.rs/x86_64" -OutFile $rustupInstaller
-            & $rustupInstaller -y --profile minimal --default-toolchain stable
-            if ($LASTEXITCODE -ne 0) {
-              throw "rustup installation failed with exit code $LASTEXITCODE"
-            }
-          } else {
-            Write-Host "Reusing existing rustup installation."
-          }
-          Add-Content -Path $env:GITHUB_PATH -Value $cargoBin
-          $env:PATH = "$cargoBin;$env:PATH"
-          $toolchains = rustup toolchain list
-          if ($toolchains -notmatch "stable-x86_64-pc-windows-msvc") {
-            Write-Host "Stable MSVC toolchain is missing; installing it."
-            rustup toolchain install stable --profile minimal
-            if ($LASTEXITCODE -ne 0) {
-              throw "Installing stable Rust failed with exit code $LASTEXITCODE"
-            }
-          } else {
-            Write-Host "Reusing installed stable MSVC toolchain."
-          }
-          rustup component add rustfmt clippy
-          if ($LASTEXITCODE -ne 0) {
-            throw "Installing Rust components failed with exit code $LASTEXITCODE"
-          }
-          rustc --version
-          cargo --version
-      - name: Initialize MSVC build environment
-        shell: powershell -NoProfile -ExecutionPolicy Bypass -File {0}
-        run: |
-          $vcvars = "D:\\NOVA-CI\\VisualStudio\\VC\\Auxiliary\\Build\\vcvars64.bat"
-          if (-not (Test-Path $vcvars)) {
-            throw "MSVC environment setup script was not found: $vcvars"
-          }
-          $environment = & $env:ComSpec /d /s /c "call `"$vcvars`" && set"
-          if ($LASTEXITCODE -ne 0) {
-            throw "MSVC environment initialization failed with exit code $LASTEXITCODE"
-          }
-          foreach ($line in $environment) {
-            if ($line -match "^(PATH|INCLUDE|LIB|LIBPATH|VCToolsInstallDir|VCINSTALLDIR|WindowsSdkDir|WindowsSDKVersion|WindowsSDKLibVersion|UniversalCRTSdkDir|UCRTVersion)=(.*)$") {
-              $name = $Matches[1]
-              $value = $Matches[2]
-              Set-Item -Path "Env:$name" -Value $value
-              Add-Content -Path $env:GITHUB_ENV -Value "$name=$value"
-            }
-          }
-          if (-not (Get-Command link.exe -ErrorAction SilentlyContinue)) {
-            throw "MSVC linker is still not available after initializing vcvars64.bat"
-          }
-          $linker = Get-Command link.exe -ErrorAction Stop
-          Write-Host "MSVC linker found: $($linker.Source)"
+
+      - name: Download tested Windows CLI
+        uses: actions/download-artifact@v4
+        with:
+          name: nova-cli-Windows
+          path: artifacts/nova-cli
+
       - name: Inspect QEMU accelerator capabilities
         shell: powershell -NoProfile -ExecutionPolicy Bypass -File {0}
         run: |
           qemu-system-x86_64.exe --version
-          cargo run -p nova-cli --release -- qemu-info qemu-system-x86_64.exe
+          $cli = Join-Path $PWD "artifacts\\nova-cli\\nova-cli.exe"
+          if (-not (Test-Path $cli)) {
+            throw "The tested NOVA CLI artifact was not found: $cli"
+          }
+          & $cli qemu-info qemu-system-x86_64.exe
+          if ($LASTEXITCODE -ne 0) {
+            throw "NOVA QEMU capability inspection failed with exit code $LASTEXITCODE"
+          }
+
       - name: Validate WHPX runtime initialization
         shell: powershell -NoProfile -ExecutionPolicy Bypass -File {0}
-        run: cargo run -p nova-cli --release -- qemu-check qemu-system-x86_64.exe whpx
+        run: |
+          $cli = Join-Path $PWD "artifacts\\nova-cli\\nova-cli.exe"
+          & $cli qemu-check qemu-system-x86_64.exe whpx
+          if ($LASTEXITCODE -ne 0) {
+            throw "NOVA WHPX runtime validation failed with exit code $LASTEXITCODE"
+          }
