@@ -35,6 +35,7 @@ struct NovaDesktop {
     vcpu_count: String,
     qemu_executable: String,
     qemu_img_executable: String,
+    qemu_setup_output: String,
     disk_image: String,
     disk_size: String,
     disk_format: String,
@@ -52,18 +53,21 @@ struct NovaDesktop {
 impl Default for NovaDesktop {
     fn default() -> Self {
         let cli_path = default_cli_path().to_string_lossy().into_owned();
+        let (saved_qemu, saved_qemu_img) = load_qemu_settings();
+        let qemu_executable = saved_qemu.or_else(|| discover_qemu_executable());
+        let qemu_img_executable = saved_qemu_img.or_else(|| {
+            qemu_executable.as_deref().and_then(sibling_qemu_img)
+                .or_else(discover_qemu_img_executable)
+        });
         let mut app = Self {
             cli_path,
             config_path: "nova-vm.toml".into(),
             vm_name: "nova-demo".into(),
             memory_mib: "2048".into(),
             vcpu_count: "2".into(),
-            qemu_executable: "qemu-system-x86_64".into(),
-            qemu_img_executable: if cfg!(windows) {
-                "qemu-img.exe".into()
-            } else {
-                "qemu-img".into()
-            },
+            qemu_executable: qemu_executable.unwrap_or_else(|| if cfg!(windows) { "qemu-system-x86_64.exe".into() } else { "qemu-system-x86_64".into() }),
+            qemu_img_executable: qemu_img_executable.unwrap_or_else(|| if cfg!(windows) { "qemu-img.exe".into() } else { "qemu-img".into() }),
+            qemu_setup_output: "QEMU tools have not been verified yet.".into(),
             disk_image: "images/nova-demo.qcow2".into(),
             disk_size: "20G".into(),
             disk_format: "qcow2".into(),
@@ -119,6 +123,44 @@ impl NovaDesktop {
         match self.run_cli(&["host"]) {
             Ok(output) => self.host_output = output,
             Err(error) => self.host_output = error,
+        }
+    }
+
+    fn discover_qemu_tools(&mut self) {
+        if let Some(path) = discover_qemu_executable() {
+            self.qemu_executable = path;
+        }
+        if let Some(path) = sibling_qemu_img(Path::new(&self.qemu_executable))
+            .or_else(discover_qemu_img_executable)
+        {
+            self.qemu_img_executable = path;
+        }
+        self.message = "QEMU executable discovery finished. Verify the tools before creating or launching a VM.".into();
+    }
+
+    fn save_qemu_settings(&mut self) {
+        match save_qemu_settings(&self.qemu_executable, &self.qemu_img_executable) {
+            Ok(path) => self.message = format!("QEMU paths saved to {}.", path.display()),
+            Err(error) => self.message = format!("Could not save QEMU settings: {error}"),
+        }
+    }
+
+    fn verify_qemu_tools(&mut self) {
+        let system = verify_executable(&self.qemu_executable, &["-version"]);
+        let image = verify_executable(&self.qemu_img_executable, &["--version"]);
+        let details = match (system, image) {
+            (Ok(system), Ok(image)) => format!("QEMU system emulator: {system}\\nQEMU image utility: {image}"),
+            (system, image) => format!("QEMU system emulator: {}\\nQEMU image utility: {}", system.unwrap_or_else(|e| format!("FAILED — {e}")), image.unwrap_or_else(|e| format!("FAILED — {e}"))),
+        };
+        self.qemu_setup_output = details.clone();
+        self.message = details;
+    }
+
+    fn test_whpx(&mut self) {
+        self.refresh_host();
+        match self.run_cli(&["qemu-check", self.qemu_executable.trim(), "whpx"]) {
+            Ok(output) => self.message = format!("WHPX runtime check passed.\\n{output}"),
+            Err(error) => self.message = format!("WHPX runtime check failed. Check the Windows Hypervisor Platform feature and QEMU WHPX support.\\n{error}"),
         }
     }
 
@@ -411,6 +453,102 @@ fn is_definitively_stopped(identity: &str) -> bool {
     identity == "stopped (process ID not found)"
 }
 
+fn qemu_settings_path() -> Option<PathBuf> {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("APPDATA").map(PathBuf::from))
+        .or_else(|| std::env::var_os("HOME").map(PathBuf::from))?;
+    Some(base.join("NOVA").join("desktop-qemu.txt"))
+}
+
+fn load_qemu_settings() -> (Option<String>, Option<String>) {
+    let Some(path) = qemu_settings_path() else { return (None, None) };
+    let Ok(content) = std::fs::read_to_string(path) else { return (None, None) };
+    let mut lines = content.lines();
+    let system = lines.next().filter(|value| !value.trim().is_empty()).map(str::to_owned);
+    let image = lines.next().filter(|value| !value.trim().is_empty()).map(str::to_owned);
+    (system, image)
+}
+
+fn save_qemu_settings(system: &str, image: &str) -> Result<PathBuf, String> {
+    let path = qemu_settings_path().ok_or_else(|| "no per-user application data directory is available".to_owned())?;
+    let parent = path.parent().ok_or_else(|| "settings path has no parent directory".to_owned())?;
+    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    let content = format!("{}\\n{}\\n", system.trim(), image.trim());
+    std::fs::write(&path, content).map_err(|error| error.to_string())?;
+    Ok(path)
+}
+
+fn executable_on_path(name: &str) -> Option<PathBuf> {
+    let candidate = Path::new(name);
+    if candidate.components().count() > 1 && candidate.is_file() {
+        return std::fs::canonicalize(candidate).ok().or_else(|| Some(candidate.to_path_buf()));
+    }
+    for directory in std::env::split_paths(&std::env::var_os("PATH")?) {
+        let path = directory.join(name);
+        if path.is_file() {
+            return std::fs::canonicalize(&path).ok().or(Some(path));
+        }
+    }
+    None
+}
+
+fn qemu_install_candidates(name: &str) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    if let Ok(program_files) = std::env::var("ProgramFiles") {
+        paths.push(PathBuf::from(program_files).join("qemu").join(name));
+    }
+    if let Ok(program_files_x86) = std::env::var("ProgramFiles(x86)") {
+        paths.push(PathBuf::from(program_files_x86).join("qemu").join(name));
+    }
+    paths.push(PathBuf::from(r"C:\\QEMU").join(name));
+    if let Some(parent) = std::env::current_exe().ok().and_then(|path| path.parent().map(Path::to_path_buf)) {
+        paths.push(parent.join(name));
+    }
+    paths
+}
+
+fn discover_named_qemu_tool(name: &str) -> Option<String> {
+    qemu_install_candidates(name).into_iter()
+        .find(|path| path.is_file())
+        .or_else(|| executable_on_path(name))
+        .map(|path| path.to_string_lossy().into_owned())
+}
+
+fn discover_qemu_executable() -> Option<String> {
+    discover_named_qemu_tool(if cfg!(windows) { "qemu-system-x86_64.exe" } else { "qemu-system-x86_64" })
+}
+
+fn discover_qemu_img_executable() -> Option<String> {
+    discover_named_qemu_tool(if cfg!(windows) { "qemu-img.exe" } else { "qemu-img" })
+}
+
+fn sibling_qemu_img(system: &Path) -> Option<String> {
+    let name = if cfg!(windows) { "qemu-img.exe" } else { "qemu-img" };
+    let sibling = system.parent()?.join(name);
+    sibling.is_file().then(|| sibling.to_string_lossy().into_owned())
+}
+
+fn verify_executable(executable: &str, args: &[&str]) -> Result<String, String> {
+    let executable = executable.trim();
+    if executable.is_empty() {
+        return Err("no executable path is configured".into());
+    }
+    let output = Command::new(executable).args(args).output()
+        .map_err(|error| format!("could not start '{executable}': {error}"))?;
+    if !output.status.success() {
+        return Err(format!("'{executable}' exited with {}", output.status));
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    let version = if stdout.is_empty() { stderr } else { stdout };
+    if version.is_empty() {
+        Err(format!("'{executable}' returned no version information"))
+    } else {
+        Ok(version.lines().next().unwrap_or(&version).to_owned())
+    }
+}
+
 fn default_cli_path() -> PathBuf {
     let sibling = std::env::current_exe()
         .ok()
@@ -478,16 +616,26 @@ impl eframe::App for NovaDesktop {
                     ui.label("vCPUs");
                     ui.text_edit_singleline(&mut self.vcpu_count);
                 });
-                ui.label("QEMU executable");
-                ui.text_edit_singleline(&mut self.qemu_executable);
+                ui.collapsing("QEMU setup and readiness", |ui| {
+                    ui.label("QEMU system emulator");
+                    ui.text_edit_singleline(&mut self.qemu_executable);
+                    ui.label("QEMU image utility");
+                    ui.text_edit_singleline(&mut self.qemu_img_executable);
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button("Discover QEMU tools").clicked() { self.discover_qemu_tools(); }
+                        if ui.button("Verify tools").clicked() { self.verify_qemu_tools(); }
+                        if ui.button("Save paths").clicked() { self.save_qemu_settings(); }
+                        if ui.button("Test WHPX").clicked() { self.test_whpx(); }
+                    });
+                    ui.small("WHPX testing attempts a real QEMU accelerator initialization; it does not enable Windows features or change system settings.");
+                    ui.monospace(&self.qemu_setup_output);
+                });
                 ui.label("Guest disk image path");
                 ui.text_edit_singleline(&mut self.disk_image);
                 ui.horizontal(|ui| {
                     ui.label("Virtual disk size");
                     ui.text_edit_singleline(&mut self.disk_size);
                 });
-                ui.label("QEMU image utility");
-                ui.text_edit_singleline(&mut self.qemu_img_executable);
                 if ui.button("Create empty guest disk image").clicked() {
                     self.create_disk_image();
                 }
@@ -765,6 +913,7 @@ mod tests {
             vcpu_count: "2".into(),
             qemu_executable: String::new(),
             qemu_img_executable: "qemu-img.exe".into(),
+            qemu_setup_output: String::new(),
             disk_image: String::new(),
             disk_size: "20G".into(),
             disk_format: "qcow2".into(),
@@ -795,6 +944,7 @@ mod tests {
             vcpu_count: "2".into(),
             qemu_executable: String::new(),
             qemu_img_executable: "qemu-img.exe".into(),
+            qemu_setup_output: String::new(),
             disk_image: String::new(),
             disk_size: "20G".into(),
             disk_format: "qcow2".into(),
