@@ -6,16 +6,24 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 fn main() -> eframe::Result {
-    let options = eframe::NativeOptions {
+    let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1120.0, 760.0])
             .with_min_inner_size([820.0, 560.0]),
-        // Use eframe's default wgpu renderer. On Windows this uses the native
-        // graphics backend (Direct3D 12), avoiding the OpenGL 2.0 requirement
-        // that can make the installed app exit on machines with basic drivers.
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
+
+    // Intel's Vulkan ICD (igvk64.dll) crashes during adapter enumeration on
+    // some Windows drivers. Restrict backend initialization to Direct3D 12 so
+    // wgpu never loads or probes the Vulkan driver on Windows.
+    #[cfg(target_os = "windows")]
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) =
+        &mut options.wgpu_options.wgpu_setup
+    {
+        setup.instance_descriptor.backends = eframe::wgpu::Backends::DX12;
+    }
+
     eframe::run_native(
         "NOVA VM",
         options,
@@ -1070,5 +1078,31 @@ mod tests {
             last_refresh: Instant::now(),
         };
         assert!(app.rows().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_wgpu_backend_excludes_vulkan() {
+        let mut options = eframe::NativeOptions::default();
+        if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) =
+            &mut options.wgpu_options.wgpu_setup
+        {
+            setup.instance_descriptor.backends = eframe::wgpu::Backends::DX12;
+            assert_eq!(
+                setup.instance_descriptor.backends,
+                eframe::wgpu::Backends::DX12
+            );
+            assert!(!setup
+                .instance_descriptor
+                .backends
+                .contains(eframe::wgpu::Backends::VULKAN));
+        } else {
+            panic!("expected eframe to create a new wgpu instance");
+        }
     }
 }
