@@ -553,8 +553,6 @@ mod tests {
                 "4096",
                 "-smp",
                 "4",
-                "-display",
-                "none",
                 "-no-reboot"
             ]
         );
