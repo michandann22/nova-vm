@@ -140,6 +140,22 @@ nova vm recover
 Recovery verifies each saved process identity and reports running, stopped, stale, or unverified entries without terminating processes or deleting records. If the host rebooted, the old QEMU process is no longer running; a stopped entry with saved launch arguments can be explicitly started again with `nova vm restart <name>`. NOVA does not automatically boot VMs at login or claim to restore their in-memory state after a host reboot. A definitively stopped VM can be removed from the registry with `nova vm forget <name>`; this only removes metadata and never deletes guest disks. NOVA refuses to forget a running, stale, or unverified process record so a PID-reuse or identity ambiguity cannot silently discard a potentially live VM. Guest data persisted to the configured virtual disk remains available subject to the guest OS and filesystem's own recovery behavior.
 
 
+## WebAssembly application runtime
+
+Run a WASI Preview 1 command module directly:
+
+```bash
+nova run-wasm examples/hello.wasm
+```
+
+The initial Wasmtime integration executes core WebAssembly modules that export
+`_start`. It inherits standard input/output/error, but does not expose host
+filesystem directories, environment variables, or network sockets. Each run
+has a default 100-million-instruction fuel budget and a 256 MiB limit on each
+guest linear memory. This is the first application-runtime slice; WASI Preview 2
+components, configurable permission grants, and persistent application
+management are subsequent work. Wasmtime 52 requires Rust 1.98 or newer.
+
 ## Windows hardware-acceleration CI
 
 The Windows WHPX runtime job runs on the dedicated self-hosted Windows runner
