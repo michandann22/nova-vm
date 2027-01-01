@@ -552,8 +552,9 @@ fn vm_stop(name: &str) -> Result<String, String> {
 /// Request guest shutdown over QMP, wait up to 30 seconds, then fall back to
 /// identity-verified process termination if the guest does not exit.
 fn stop_vm_process(record: &VmRecord) -> Result<&'static str, String> {
-    if let Some(port) = record.qmp_port {
-        if send_qmp_powerdown(port) {
+    if let Some(port) = record.qmp_port
+        && send_qmp_powerdown(port)
+    {
             let deadline = Instant::now() + Duration::from_secs(30);
             loop {
                 match verify_process_identity(record) {
@@ -967,23 +968,23 @@ fn build_launch_plan(path: &str) -> Result<(VmSpec, QemuLaunchPlan), String> {
     }
 
     let firmware = config.firmware.map(PathBuf::from);
-    if let Some(path) = &firmware {
-        if !path.is_file() {
-            return Err(format!("firmware is not a file: {}", path.display()));
-        }
+    if let Some(path) = &firmware
+        && !path.is_file()
+    {
+        return Err(format!("firmware is not a file: {}", path.display()));
     }
 
     let kernel = config.kernel.map(PathBuf::from);
-    if let Some(path) = &kernel {
-        if !path.is_file() {
-            return Err(format!("kernel is not a file: {}", path.display()));
-        }
+    if let Some(path) = &kernel
+        && !path.is_file()
+    {
+        return Err(format!("kernel is not a file: {}", path.display()));
     }
     let initrd = config.initrd.map(PathBuf::from);
-    if let Some(path) = &initrd {
-        if !path.is_file() {
-            return Err(format!("initrd is not a file: {}", path.display()));
-        }
+    if let Some(path) = &initrd
+        && !path.is_file()
+    {
+        return Err(format!("initrd is not a file: {}", path.display()));
     }
 
     let disk_format = match config.disk_format.as_deref().unwrap_or("qcow2") {
@@ -1168,20 +1169,20 @@ fn capture_process_identity(process_id: u32, expected_executable: &Path) -> Opti
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
         system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
-        if let Some(process) = system.process(pid) {
-            if let Some(actual_executable) = process.exe() {
-                let actual_executable = actual_executable.to_path_buf();
-                let start_time = process.start_time();
-                if process_identity_matches(
-                    start_time,
-                    expected_executable,
-                    start_time,
-                    &actual_executable,
-                ) {
-                    return Some((start_time, actual_executable));
-                }
-                return None;
+        if let Some(process) = system.process(pid)
+            && let Some(actual_executable) = process.exe()
+        {
+            let actual_executable = actual_executable.to_path_buf();
+            let start_time = process.start_time();
+            if process_identity_matches(
+                start_time,
+                expected_executable,
+                start_time,
+                &actual_executable,
+            ) {
+                return Some((start_time, actual_executable));
             }
+            return None;
         }
         if Instant::now() >= deadline {
             return None;
