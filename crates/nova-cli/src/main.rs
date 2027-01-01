@@ -1196,18 +1196,18 @@ vcpu_count = 2
             let expected_state = expected.to_string();
             let server = std::thread::spawn(move || {
                 let (mut stream, _) = listener.accept().unwrap();
-                writeln!(stream, r#"{"QMP":{"version":{},"capabilities":[]}}"#).unwrap();
+                writeln!(stream, r#"{{"QMP":{{"version":{{}},"capabilities":[]}}}}"#).unwrap();
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut command = String::new();
                 reader.read_line(&mut command).unwrap();
                 assert!(command.contains("qmp_capabilities"));
-                writeln!(stream, r#"{"return":{}}"#).unwrap();
+                writeln!(stream, r#"{{"return":{{}}}}"#).unwrap();
                 command.clear();
                 reader.read_line(&mut command).unwrap();
                 assert!(command.contains("query-status"));
                 writeln!(
                     stream,
-                    r#"{"return":{"status":"{}","running":true}}"#,
+                    r#"{{"return":{{"status":"{}","running":true}}}}"#,
                     expected_state
                 )
                 .unwrap();
