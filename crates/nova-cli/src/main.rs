@@ -402,7 +402,9 @@ fn vm_qmp_action(name: &str, command: &str, result: &str) -> Result<String, Stri
         .qmp_port
         .ok_or_else(|| format!("VM \"{name}\" has no QMP control endpoint"))?;
     if !send_qmp_command(port, command) {
-        return Err(format!("QMP command \"{command}\" was rejected or unavailable"));
+        return Err(format!(
+            "QMP command \"{command}\" was rejected or unavailable"
+        ));
     }
     if verify_process_identity(record) != "running (process identity verified)" {
         return Err(format!(
@@ -1114,11 +1116,7 @@ vcpu_count = 2
             let expected_command = expected.to_string();
             let server = std::thread::spawn(move || {
                 let (mut stream, _) = listener.accept().unwrap();
-                writeln!(
-                    stream,
-                    r#"{{"QMP":{{"version":{{}},"capabilities":[]}}}}"#
-                )
-                .unwrap();
+                writeln!(stream, r#"{{"QMP":{{"version":{{}},"capabilities":[]}}}}"#).unwrap();
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut command = String::new();
                 reader.read_line(&mut command).unwrap();
