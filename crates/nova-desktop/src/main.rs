@@ -37,6 +37,8 @@ struct NovaDesktop {
     qemu_img_executable: String,
     qemu_setup_output: String,
     disk_image: String,
+    installer_iso: String,
+    show_qemu_window: bool,
     disk_size: String,
     disk_format: String,
     accelerator: String,
@@ -83,6 +85,8 @@ impl Default for NovaDesktop {
             }),
             qemu_setup_output: "QEMU tools have not been verified yet.".into(),
             disk_image: "images/nova-demo.qcow2".into(),
+            installer_iso: String::new(),
+            show_qemu_window: true,
             disk_size: "20G".into(),
             disk_format: "qcow2".into(),
             accelerator: "tcg".into(),
@@ -283,6 +287,8 @@ impl NovaDesktop {
             vcpu_count: vcpus,
             qemu_executable: qemu,
             disk_image: disk,
+            cdrom_iso: &self.installer_iso,
+            display: self.show_qemu_window,
             disk_format: &self.disk_format,
             accelerator: &self.accelerator,
             firmware_path: &self.firmware_path,
@@ -396,6 +402,8 @@ struct ConfigTextOptions<'a> {
     vcpu_count: u16,
     qemu_executable: &'a str,
     disk_image: &'a str,
+    cdrom_iso: &'a str,
+    display: bool,
     disk_format: &'a str,
     accelerator: &'a str,
     firmware_path: &'a str,
@@ -414,6 +422,12 @@ fn build_config_text(options: ConfigTextOptions<'_>) -> String {
         toml_string(options.disk_format),
         toml_string(options.accelerator)
     );
+    if !options.cdrom_iso.trim().is_empty() {
+        config.push_str(&format!("cdrom_iso = {}\\n", toml_string(options.cdrom_iso.trim())));
+    }
+    if options.display {
+        config.push_str("display = true\\n");
+    }
     if !options.firmware_path.trim().is_empty() {
         config.push_str(&format!(
             "firmware = {}\n",
@@ -691,6 +705,9 @@ impl eframe::App for NovaDesktop {
                 });
                 ui.label("Guest disk image path");
                 ui.text_edit_singleline(&mut self.disk_image);
+                ui.label("Installer ISO path (optional)");
+                ui.text_edit_singleline(&mut self.installer_iso);
+                ui.checkbox(&mut self.show_qemu_window, "Open graphical guest window");
                 ui.horizontal(|ui| {
                     ui.label("Virtual disk size");
                     ui.text_edit_singleline(&mut self.disk_size);
@@ -886,6 +903,8 @@ mod tests {
             vcpu_count: 2,
             qemu_executable: "qemu-system-x86_64",
             disk_image: "guest.qcow2",
+            cdrom_iso: "",
+            display: false,
             disk_format: "qcow2",
             accelerator: "tcg",
             firmware_path: "",
@@ -907,6 +926,8 @@ mod tests {
             vcpu_count: 2,
             qemu_executable: "qemu-system-x86_64",
             disk_image: "guest.qcow2",
+            cdrom_iso: "",
+            display: false,
             disk_format: "qcow2",
             accelerator: "whpx",
             firmware_path: "C:\\firmware\\OVMF_CODE.fd",
@@ -974,6 +995,8 @@ mod tests {
             qemu_img_executable: "qemu-img.exe".into(),
             qemu_setup_output: String::new(),
             disk_image: String::new(),
+            installer_iso: String::new(),
+            show_qemu_window: true,
             disk_size: "20G".into(),
             disk_format: "qcow2".into(),
             accelerator: "tcg".into(),
