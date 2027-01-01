@@ -62,7 +62,18 @@ fn main() {
             );
             println!("Details: {}", acceleration.details);
             println!("System VM execution: not available until a backend is integrated");
-            println!("WASM execution: not available until the runtime is integrated");
+            println!("WASM execution: Wasmtime with restricted WASI Preview 1 support");
+        }
+        Some("run-wasm") => {
+            let Some(module_path) = args.next() else {
+                eprintln!("usage: nova run-wasm <module.wasm> [args...]");
+                std::process::exit(2);
+            };
+            let app_args = args.collect::<Vec<_>>();
+            if let Err(error) = nova_core::run_wasi_preview1(Path::new(&module_path), &app_args) {
+                eprintln!("Could not run WebAssembly application: {error}");
+                std::process::exit(1);
+            }
         }
         Some("qemu-info") => {
             let Some(executable) = args.next() else {
@@ -219,7 +230,7 @@ fn main() {
             println!("NOVA VM {}", env!("CARGO_PKG_VERSION"));
             println!("Hybrid virtualization foundation");
             println!("System VM: QEMU launch adapter");
-            println!("Application runtime: planned Wasmtime adapter");
+            println!("Application runtime: Wasmtime with restricted WASI Preview 1 support");
         }
         Some("validate") => {
             let Some(path) = args.next() else {
@@ -265,6 +276,7 @@ fn main() {
             println!("Commands:");
             println!("  nova info");
             println!("  nova host");
+            println!("  nova run-wasm <module.wasm> [args...]");
             println!("  nova qemu-info <qemu_executable>");
             println!("  nova qemu-check <qemu_executable> <tcg|kvm|whpx>");
             println!("  nova validate <config.toml>");
