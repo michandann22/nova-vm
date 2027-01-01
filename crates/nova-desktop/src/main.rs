@@ -231,6 +231,11 @@ impl NovaDesktop {
             return;
         }
 
+        if let Err(error) = ensure_parent_directory(Path::new(path)) {
+            self.message = error;
+            return;
+        }
+
         let output = Command::new(executable)
             .args(["create", "-f", format, path, &size])
             .output();
@@ -457,6 +462,21 @@ fn build_config_text(options: ConfigTextOptions<'_>) -> String {
         config.push_str("disk_read_only = true\n");
     }
     config
+}
+
+fn ensure_parent_directory(path: &Path) -> Result<(), String> {
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        std::fs::create_dir_all(parent).map_err(|error| {
+            format!(
+                "Could not create disk image directory '{}': {error}",
+                parent.display()
+            )
+        })?;
+    }
+    Ok(())
 }
 
 fn validate_disk_size(value: &str) -> Result<String, String> {
@@ -970,6 +990,20 @@ mod tests {
         });
         assert!(config.contains("cdrom_iso = \"installer.iso\"\n"));
         assert!(config.contains("display = true\n"));
+    }
+
+    #[test]
+    fn creates_missing_parent_directories_for_disk_images() {
+        let root = std::env::temp_dir().join(format!(
+            "nova-desktop-disk-parent-test-{}",
+            std::process::id()
+        ));
+        let disk = root.join("images").join("nested").join("guest.qcow2");
+
+        ensure_parent_directory(&disk).unwrap();
+
+        assert!(disk.parent().unwrap().is_dir());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
