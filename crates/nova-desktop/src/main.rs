@@ -437,6 +437,7 @@ mod tests {
             host_output: String::new(),
             registry_output: "VM registry: path\nNo VMs are registered.\n".into(),
             message: String::new(),
+            pending_confirmation: None,
             last_refresh: Instant::now(),
         };
         assert!(app.rows().is_empty());
