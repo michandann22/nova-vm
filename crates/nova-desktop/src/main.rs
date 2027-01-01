@@ -682,6 +682,8 @@ mod tests {
             cpu_model: "  ",
             disk_read_only: false,
         });
+        assert_eq!(config.lines().count(), 8);
+        assert!(config.contains("workload = \"system_vm\"\n"));
         assert!(!config.contains("firmware ="));
         assert!(!config.contains("cpu_model ="));
         assert!(!config.contains("disk_read_only"));
