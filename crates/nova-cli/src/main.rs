@@ -326,7 +326,7 @@ fn vm_recover() -> Result<String, String> {
     let registry = VmRegistry::load(&path).map_err(|error| error.to_string())?;
     let mut output = format!("VM recovery report: {}\\n", path.display());
     if registry.records().next().is_none() {
-        output.push_str("No registered VMs to recover.\\n");
+        output.push_str("No registered VMs to recover.\n");
         return Ok(output);
     }
 
@@ -1435,7 +1435,7 @@ vcpu_count = 2
 
     #[test]
     fn parses_installer_iso_and_graphical_display_settings() {
-        let config = format!("{VALID_CONFIG}\\ncdrom_iso = \"installer.iso\"\\ndisplay = true\\n");
+        let config = format!("{VALID_CONFIG}\ncdrom_iso = \"installer.iso\"\ndisplay = true\\n");
         let (_, parsed) = parse_config(&config).expect("ISO and display settings should parse");
         assert_eq!(parsed.cdrom_iso.as_deref(), Some("installer.iso"));
         assert_eq!(parsed.display, Some(true));
