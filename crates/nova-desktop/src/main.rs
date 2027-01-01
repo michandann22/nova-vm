@@ -1077,5 +1077,4 @@ mod tests {
         };
         assert!(app.rows().is_empty());
     }
-
 }
