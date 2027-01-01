@@ -144,8 +144,8 @@ impl NovaDesktop {
         if let Some(path) = discover_qemu_executable() {
             self.qemu_executable = path;
         }
-        if let Some(path) = sibling_qemu_img(Path::new(&self.qemu_executable))
-            .or_else(discover_qemu_img_executable)
+        if let Some(path) =
+            sibling_qemu_img(Path::new(&self.qemu_executable)).or_else(discover_qemu_img_executable)
         {
             self.qemu_img_executable = path;
         }
@@ -163,8 +163,14 @@ impl NovaDesktop {
         let system = verify_executable(&self.qemu_executable, &["-version"]);
         let image = verify_executable(&self.qemu_img_executable, &["--version"]);
         let details = match (system, image) {
-            (Ok(system), Ok(image)) => format!("QEMU system emulator: {system}\\nQEMU image utility: {image}"),
-            (system, image) => format!("QEMU system emulator: {}\\nQEMU image utility: {}", system.unwrap_or_else(|e| format!("FAILED — {e}")), image.unwrap_or_else(|e| format!("FAILED — {e}"))),
+            (Ok(system), Ok(image)) => {
+                format!("QEMU system emulator: {system}\nQEMU image utility: {image}")
+            }
+            (system, image) => format!(
+                "QEMU system emulator: {}\nQEMU image utility: {}",
+                system.unwrap_or_else(|e| format!("FAILED — {e}")),
+                image.unwrap_or_else(|e| format!("FAILED — {e}"))
+            ),
         };
         self.qemu_setup_output = details.clone();
         self.message = details;
@@ -174,7 +180,11 @@ impl NovaDesktop {
         self.refresh_host();
         match self.run_cli(&["qemu-check", self.qemu_executable.trim(), "whpx"]) {
             Ok(output) => self.message = format!("WHPX runtime check passed.\\n{output}"),
-            Err(error) => self.message = format!("WHPX runtime check failed. Check the Windows Hypervisor Platform feature and QEMU WHPX support.\\n{error}"),
+            Err(error) => {
+                self.message = format!(
+                    "WHPX runtime check failed. Check the Windows Hypervisor Platform feature and QEMU WHPX support.\n{error}"
+                )
+            }
         }
     }
 
@@ -541,7 +551,8 @@ fn qemu_install_candidates(name: &str) -> Vec<PathBuf> {
 }
 
 fn discover_named_qemu_tool(name: &str) -> Option<String> {
-    qemu_install_candidates(name).into_iter()
+    qemu_install_candidates(name)
+        .into_iter()
         .find(|path| path.is_file())
         .or_else(|| executable_on_path(name))
         .map(|path| path.to_string_lossy().into_owned())
@@ -556,13 +567,23 @@ fn discover_qemu_executable() -> Option<String> {
 }
 
 fn discover_qemu_img_executable() -> Option<String> {
-    discover_named_qemu_tool(if cfg!(windows) { "qemu-img.exe" } else { "qemu-img" })
+    discover_named_qemu_tool(if cfg!(windows) {
+        "qemu-img.exe"
+    } else {
+        "qemu-img"
+    })
 }
 
 fn sibling_qemu_img(system: &Path) -> Option<String> {
-    let name = if cfg!(windows) { "qemu-img.exe" } else { "qemu-img" };
+    let name = if cfg!(windows) {
+        "qemu-img.exe"
+    } else {
+        "qemu-img"
+    };
     let sibling = system.parent()?.join(name);
-    sibling.is_file().then(|| sibling.to_string_lossy().into_owned())
+    sibling
+        .is_file()
+        .then(|| sibling.to_string_lossy().into_owned())
 }
 
 fn verify_executable(executable: &str, args: &[&str]) -> Result<String, String> {
