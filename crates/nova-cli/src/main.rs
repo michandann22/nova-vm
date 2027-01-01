@@ -19,6 +19,8 @@ struct FileConfig {
     vcpu_count: u16,
     qemu_executable: Option<String>,
     disk_image: Option<String>,
+    cdrom_iso: Option<String>,
+    display: Option<bool>,
     disk_format: Option<String>,
     disk_read_only: Option<bool>,
     firmware: Option<String>,
@@ -966,6 +968,13 @@ fn build_launch_plan(path: &str) -> Result<(VmSpec, QemuLaunchPlan), String> {
         return Err(format!("disk image is not a file: {}", disk_path.display()));
     }
 
+    let cdrom_iso = config.cdrom_iso.map(PathBuf::from);
+    if let Some(path) = &cdrom_iso
+        && !path.is_file()
+    {
+        return Err(format!("CD-ROM ISO is not a file: {}", path.display()));
+    }
+
     let firmware = config.firmware.map(PathBuf::from);
     if let Some(path) = &firmware
         && !path.is_file()
@@ -997,6 +1006,8 @@ fn build_launch_plan(path: &str) -> Result<(VmSpec, QemuLaunchPlan), String> {
     };
     let boot = QemuBootConfig {
         disk_image: disk_path.to_path_buf(),
+        cdrom_iso,
+        display: config.display.unwrap_or(false),
         disk_format,
         disk_read_only: config.disk_read_only.unwrap_or(false),
         firmware,
@@ -1419,6 +1430,15 @@ vcpu_count = 2
         assert_eq!(parsed.firmware.as_deref(), Some("OVMF_CODE.fd"));
         assert_eq!(parsed.machine_type.as_deref(), Some("q35"));
         assert_eq!(parsed.cpu_model.as_deref(), Some("max"));
+    }
+
+
+    #[test]
+    fn parses_installer_iso_and_graphical_display_settings() {
+        let config = format!("{VALID_CONFIG}\\ncdrom_iso = \"installer.iso\"\\ndisplay = true\\n");
+        let (_, parsed) = parse_config(&config).expect("ISO and display settings should parse");
+        assert_eq!(parsed.cdrom_iso.as_deref(), Some("installer.iso"));
+        assert_eq!(parsed.display, Some(true));
     }
 
     #[test]
