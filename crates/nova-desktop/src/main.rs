@@ -423,10 +423,10 @@ fn build_config_text(options: ConfigTextOptions<'_>) -> String {
         toml_string(options.accelerator)
     );
     if !options.cdrom_iso.trim().is_empty() {
-        config.push_str(&format!("cdrom_iso = {}\\n", toml_string(options.cdrom_iso.trim())));
+        config.push_str(&format!("cdrom_iso = {}\n", toml_string(options.cdrom_iso.trim())));
     }
     if options.display {
-        config.push_str("display = true\\n");
+        config.push_str("display = true\n");
     }
     if !options.firmware_path.trim().is_empty() {
         config.push_str(&format!(
@@ -937,6 +937,26 @@ mod tests {
         assert!(config.contains("firmware = \"C:\\\\firmware\\\\OVMF_CODE.fd\""));
         assert!(config.contains("cpu_model = \"max\""));
         assert!(config.contains("disk_read_only = true"));
+    }
+
+    #[test]
+    fn config_builder_includes_installer_iso_and_graphical_display() {
+        let config = build_config_text(ConfigTextOptions {
+            name: "installer-vm",
+            memory_mib: 4096,
+            vcpu_count: 4,
+            qemu_executable: "qemu-system-x86_64.exe",
+            disk_image: "guest.qcow2",
+            cdrom_iso: "installer.iso",
+            display: true,
+            disk_format: "qcow2",
+            accelerator: "whpx",
+            firmware_path: "",
+            cpu_model: "",
+            disk_read_only: false,
+        });
+        assert!(config.contains("cdrom_iso = \"installer.iso\"\n"));
+        assert!(config.contains("display = true\n"));
     }
 
     #[test]
