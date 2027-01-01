@@ -172,7 +172,7 @@ impl eframe::App for NovaDesktop {
 
         egui::Panel::left("sidebar")
             .resizable(true)
-            .default_width(290.0)
+            .default_size(290.0)
             .show(ui, |ui| {
                 ui.heading("Connection");
                 ui.label("NOVA CLI executable");
@@ -197,7 +197,7 @@ impl eframe::App for NovaDesktop {
                 );
             });
 
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
             ui.heading("Virtual machines");
             ui.label("Registered NOVA VMs and their verified host-process identity.");
             ui.add_space(8.0);
