@@ -1051,6 +1051,8 @@ mod tests {
             qemu_img_executable: "qemu-img.exe".into(),
             qemu_setup_output: String::new(),
             disk_image: String::new(),
+            installer_iso: String::new(),
+            show_qemu_window: true,
             disk_size: "20G".into(),
             disk_format: "qcow2".into(),
             accelerator: "tcg".into(),
