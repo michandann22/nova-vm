@@ -156,6 +156,18 @@ guest linear memory. This is the first application-runtime slice; WASI Preview 2
 components, configurable permission grants, and persistent application
 management are subsequent work. Wasmtime 52 requires Rust 1.98 or newer.
 
+## Windows desktop application
+
+NOVA includes an initial native Windows desktop manager built with Rust and eframe. It connects to the local `nova-cli.exe` (looked up beside the desktop executable first, then through `PATH`) and provides:
+
+- A live view of registered VMs and verified host-process identity.
+- Refreshing the VM registry automatically.
+- Pause, resume, restart, stop, inspect and guest-status actions.
+- Detached VM launch from an existing NOVA TOML configuration.
+- A configurable path to the NOVA CLI executable.
+
+The first desktop milestone deliberately reuses the existing CLI and registry safety checks instead of introducing a second VM-control implementation. Build it with `cargo build -p nova-desktop --release`. CI publishes a separate `nova-desktop-Windows` artifact alongside the CLI. This is the initial management experience; installer packaging, richer VM creation workflows, console display, and integrated QEMU setup remain follow-on work.
+
 ## Windows hardware-acceleration CI
 
 The Windows WHPX runtime job runs on the dedicated self-hosted Windows runner
