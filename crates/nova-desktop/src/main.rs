@@ -273,7 +273,7 @@ mod tests {
         let app = NovaDesktop {
             cli_path: "nova-cli.exe".into(),
             config_path: String::new(),
-            registry_output: "VM registry: C:\\\\NOVA\\\\registry.toml\\nRegistered VMs:\\n- dev-box | PID 1234 | C:\\\\qemu.exe | running (process identity verified)\\n".into(),
+            registry_output: "VM registry: C:\\NOVA\\registry.toml\nRegistered VMs:\n- dev-box | PID 1234 | C:\\qemu.exe | running (process identity verified)\n".into(),
             message: String::new(),
             last_refresh: Instant::now(),
         };
@@ -289,7 +289,7 @@ mod tests {
         let app = NovaDesktop {
             cli_path: "nova-cli.exe".into(),
             config_path: String::new(),
-            registry_output: "VM registry: path\\nNo VMs are registered.\\n".into(),
+            registry_output: "VM registry: path\nNo VMs are registered.\n".into(),
             message: String::new(),
             last_refresh: Instant::now(),
         };
