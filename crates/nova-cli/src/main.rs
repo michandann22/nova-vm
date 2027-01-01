@@ -200,7 +200,7 @@ fn main() {
                         std::process::exit(1);
                     }
                 }
-            },
+            }
             Some("recover") => match vm_recover() {
                 Ok(output) => print!("{output}"),
                 Err(error) => {
