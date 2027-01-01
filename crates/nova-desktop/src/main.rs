@@ -1,6 +1,8 @@
 use eframe::egui;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::time::{Duration, Instant};
 
 fn main() -> eframe::Result {
@@ -28,6 +30,13 @@ struct VmRow {
 struct NovaDesktop {
     cli_path: String,
     config_path: String,
+    vm_name: String,
+    memory_mib: String,
+    vcpu_count: String,
+    qemu_executable: String,
+    disk_image: String,
+    disk_format: String,
+    accelerator: String,
     registry_output: String,
     host_output: String,
     message: String,
@@ -40,7 +49,14 @@ impl Default for NovaDesktop {
         let cli_path = default_cli_path().to_string_lossy().into_owned();
         let mut app = Self {
             cli_path,
-            config_path: String::new(),
+            config_path: "nova-vm.toml".into(),
+            vm_name: "nova-demo".into(),
+            memory_mib: "2048".into(),
+            vcpu_count: "2".into(),
+            qemu_executable: "qemu-system-x86_64".into(),
+            disk_image: "images/nova-demo.qcow2".into(),
+            disk_format: "qcow2".into(),
+            accelerator: "tcg".into(),
             registry_output: String::new(),
             host_output: String::new(),
             message: "Connect to the NOVA CLI, then refresh your VM registry.".into(),
@@ -94,6 +110,66 @@ impl NovaDesktop {
 
     fn validate_config(&self, path: &str) -> Result<String, String> {
         self.run_cli(&["validate", path])
+    }
+
+    fn generate_config(&mut self) {
+        let path = self.config_path.trim();
+        let name = self.vm_name.trim();
+        let qemu = self.qemu_executable.trim();
+        let disk = self.disk_image.trim();
+        let memory = self.memory_mib.trim().parse::<u32>();
+        let vcpus = self.vcpu_count.trim().parse::<u16>();
+        if path.is_empty() || name.is_empty() || qemu.is_empty() || disk.is_empty() {
+            self.message = "Configuration path, VM name, QEMU executable, and disk image are required.".into();
+            return;
+        }
+        let (Ok(memory), Ok(vcpus)) = (memory, vcpus) else {
+            self.message = "Memory and vCPU count must be positive integers.".into();
+            return;
+        };
+        if memory == 0 || vcpus == 0 {
+            self.message = "Memory and vCPU count must be greater than zero.".into();
+            return;
+        }
+        if !matches!(self.disk_format.as_str(), "qcow2" | "raw")
+            || !matches!(self.accelerator.as_str(), "tcg" | "whpx")
+        {
+            self.message = "Choose a supported disk format and Windows accelerator.".into();
+            return;
+        }
+        let config = format!(
+            "name = {}
+workload = \"system_vm\"
+memory_mib = {}
+vcpu_count = {}
+qemu_executable = {}
+disk_image = {}
+disk_format = {}
+machine_type = \"q35\"
+accelerator = {}
+",
+            toml_string(name), memory, vcpus, toml_string(qemu), toml_string(disk),
+            toml_string(&self.disk_format), toml_string(&self.accelerator)
+        );
+        let result = (|| -> Result<(), String> {
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(path)
+                .map_err(|error| format!("Could not create '{path}' without overwriting an existing file: {error}"))?;
+            file.write_all(config.as_bytes()).map_err(|error| format!("Could not write configuration: {error}"))?;
+            file.sync_all().map_err(|error| format!("Could not flush configuration: {error}"))?;
+            Ok(())
+        })();
+        match result {
+            Ok(()) => {
+                self.message = match self.validate_config(path) {
+                    Ok(output) => format!("Configuration created and validated.\n{output}"),
+                    Err(error) => format!("Configuration was created at '{path}', but validation failed:\n{error}"),
+                };
+            }
+            Err(error) => self.message = error,
+        }
     }
 
     fn request_vm_action(&mut self, action: &str, name: &str) {
@@ -168,6 +244,16 @@ impl NovaDesktop {
     }
 }
 
+fn toml_string(value: &str) -> String {
+    let escaped = value
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
+        .replace('\r', "\\r")
+        .replace('\t', "\\t");
+    format!("\"{escaped}\"")
+}
+
 fn requires_confirmation(action: &str) -> bool {
     matches!(action, "stop" | "restart" | "forget")
 }
@@ -236,11 +322,38 @@ impl eframe::App for NovaDesktop {
                 ui.label("The desktop app sends lifecycle requests to this local CLI.");
                 ui.add_space(16.0);
                 ui.separator();
-                ui.heading("Launch a VM");
-                ui.label("TOML configuration file");
+                ui.heading("Create a VM");
+                ui.label("Configuration file to create");
                 ui.text_edit_singleline(&mut self.config_path);
+                ui.label("VM name");
+                ui.text_edit_singleline(&mut self.vm_name);
                 ui.horizontal(|ui| {
-                    if ui.button("Validate configuration").clicked() {
+                    ui.label("Memory (MiB)");
+                    ui.text_edit_singleline(&mut self.memory_mib);
+                    ui.label("vCPUs");
+                    ui.text_edit_singleline(&mut self.vcpu_count);
+                });
+                ui.label("QEMU executable");
+                ui.text_edit_singleline(&mut self.qemu_executable);
+                ui.label("Existing guest disk image");
+                ui.text_edit_singleline(&mut self.disk_image);
+                egui::ComboBox::from_label("Disk format")
+                    .selected_text(&self.disk_format)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.disk_format, "qcow2".into(), "qcow2");
+                        ui.selectable_value(&mut self.disk_format, "raw".into(), "raw");
+                    });
+                egui::ComboBox::from_label("Windows accelerator")
+                    .selected_text(&self.accelerator)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.accelerator, "tcg".into(), "TCG (software)");
+                        ui.selectable_value(&mut self.accelerator, "whpx".into(), "WHPX (hardware)");
+                    });
+                if ui.button("Create & validate configuration").clicked() {
+                    self.generate_config();
+                }
+                ui.horizontal(|ui| {
+                    if ui.button("Validate existing file").clicked() {
                         let config = self.config_path.trim().to_owned();
                         if config.is_empty() {
                             self.message = "Choose a NOVA TOML configuration path first.".into();
@@ -255,6 +368,7 @@ impl eframe::App for NovaDesktop {
                         self.launch_config();
                     }
                 });
+                ui.small("The guest disk must already exist. Creating a config never overwrites a file.");
                 ui.add_space(16.0);
                 ui.separator();
                 ui.heading("Host diagnostics");
@@ -389,6 +503,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn toml_string_escapes_quotes_and_newlines() {
+        assert_eq!(toml_string("guest\"name"), "\"guest\\\"name\"");
+        assert_eq!(toml_string("line\nbreak"), "\"line\\nbreak\"");
+    }
+
+    #[test]
     fn only_disruptive_vm_actions_require_confirmation() {
         assert!(requires_confirmation("stop"));
         assert!(requires_confirmation("restart"));
@@ -416,6 +536,13 @@ mod tests {
         let app = NovaDesktop {
             cli_path: "nova-cli.exe".into(),
             config_path: String::new(),
+            vm_name: String::new(),
+            memory_mib: "2048".into(),
+            vcpu_count: "2".into(),
+            qemu_executable: String::new(),
+            disk_image: String::new(),
+            disk_format: "qcow2".into(),
+            accelerator: "tcg".into(),
             host_output: String::new(),
             registry_output: "VM registry: C:\\NOVA\\registry.toml\nRegistered VMs:\n- dev-box | PID 1234 | C:\\qemu.exe | running (process identity verified)\n".into(),
             message: String::new(),
