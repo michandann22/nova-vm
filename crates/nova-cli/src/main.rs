@@ -344,10 +344,13 @@ fn vm_forget(name: &str) -> Result<String, String> {
         ));
     }
     registry.remove(name);
-    registry.save(&path).map_err(|error| {
-        format!("could not save VM registry at {}: {error}", path.display())
-    })?;
-    Ok(format!("Forgot stopped VM \"{name}\". Registry: {}\n", path.display()))
+    registry
+        .save(&path)
+        .map_err(|error| format!("could not save VM registry at {}: {error}", path.display()))?;
+    Ok(format!(
+        "Forgot stopped VM \"{name}\". Registry: {}\\n",
+        path.display()
+    ))
 }
 
 fn forget_allowed(state: &str) -> bool {
