@@ -146,9 +146,8 @@ impl NovaDesktop {
             return;
         }
         if Path::new(path).exists() {
-            self.message = format!(
-                "Disk image '{path}' already exists. NOVA will not overwrite it."
-            );
+            self.message =
+                format!("Disk image '{path}' already exists. NOVA will not overwrite it.");
             return;
         }
 
@@ -180,9 +179,8 @@ impl NovaDesktop {
                 };
             }
             Err(error) => {
-                self.message = format!(
-                    "Could not start QEMU image utility at '{executable}': {error}"
-                );
+                self.message =
+                    format!("Could not start QEMU image utility at '{executable}': {error}");
             }
         }
     }
@@ -380,7 +378,12 @@ fn validate_disk_size(value: &str) -> Result<String, String> {
     let amount = amount
         .parse::<u64>()
         .map_err(|_| "Disk size is outside the supported numeric range.".to_owned())?;
-    if amount == 0 || !matches!(suffix.to_ascii_uppercase().as_str(), "" | "K" | "M" | "G" | "T") {
+    if amount == 0
+        || !matches!(
+            suffix.to_ascii_uppercase().as_str(),
+            "" | "K" | "M" | "G" | "T"
+        )
+    {
         return Err("Disk size must be greater than zero and use bytes, K, M, G, or T.".into());
     }
     Ok(value.to_owned())
