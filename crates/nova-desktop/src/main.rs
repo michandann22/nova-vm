@@ -150,6 +150,14 @@ fn requires_confirmation(action: &str) -> bool {
     matches!(action, "stop" | "restart" | "forget")
 }
 
+fn is_verified_running(identity: &str) -> bool {
+    identity == "running (process identity verified)"
+}
+
+fn is_definitively_stopped(identity: &str) -> bool {
+    identity == "stopped (process ID not found)"
+}
+
 fn default_cli_path() -> PathBuf {
     let sibling = std::env::current_exe()
         .ok()
@@ -249,13 +257,18 @@ impl eframe::App for NovaDesktop {
                             });
                             ui.label(format!("{} · {}", row.pid, row.executable));
                             ui.horizontal_wrapped(|ui| {
+                                let verified_running = is_verified_running(&row.identity);
                                 for (label, action) in [
                                     ("Pause", "pause"),
                                     ("Resume", "resume"),
                                     ("Restart", "restart"),
                                     ("Stop", "stop"),
                                 ] {
-                                    if ui.button(label).clicked() {
+                                    let enabled = match action {
+                                        "pause" | "resume" | "stop" => verified_running,
+                                        _ => true,
+                                    };
+                                    if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
                                         self.request_vm_action(action, &row.name);
                                     }
                                 }
@@ -271,7 +284,13 @@ impl eframe::App for NovaDesktop {
                                         Err(error) => self.message = error,
                                     }
                                 }
-                                if ui.button("Forget").clicked() {
+                                if ui
+                                    .add_enabled(
+                                        is_definitively_stopped(&row.identity),
+                                        egui::Button::new("Forget"),
+                                    )
+                                    .clicked()
+                                {
                                     self.request_vm_action("forget", &row.name);
                                 }
                             });
@@ -328,6 +347,16 @@ mod tests {
         assert!(requires_confirmation("forget"));
         assert!(!requires_confirmation("pause"));
         assert!(!requires_confirmation("resume"));
+    }
+
+    #[test]
+    fn lifecycle_controls_require_a_verified_process_state() {
+        assert!(is_verified_running("running (process identity verified)"));
+        assert!(!is_verified_running("stale (process identity mismatch)"));
+        assert!(!is_verified_running("unverified"));
+        assert!(is_definitively_stopped("stopped (process ID not found)"));
+        assert!(!is_definitively_stopped("running (process identity verified)"));
+        assert!(!is_definitively_stopped("stale (process identity mismatch)"));
     }
 
     #[test]
