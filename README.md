@@ -119,6 +119,18 @@ suspends guest CPU execution but does not save a snapshot or guarantee that
 guest memory survives a host reboot; resuming continues the existing QEMU
 process.
 
+Inspect QEMU's live guest execution state independently of the host process
+state:
+
+```bash
+nova vm guest-status nova-demo
+```
+
+This read-only command queries QMP `query-status` and reports the guest state
+(for example, `running` or `paused`). It requires a verified QEMU process
+identity and the VM's loopback QMP endpoint. The existing `nova vm status`
+command continues to report host-process identity and liveness.
+
 To check the registry after a NOVA or host restart, run:
 
 ```bash
