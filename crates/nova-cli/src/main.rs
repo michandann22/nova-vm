@@ -1432,7 +1432,6 @@ vcpu_count = 2
         assert_eq!(parsed.cpu_model.as_deref(), Some("max"));
     }
 
-
     #[test]
     fn parses_installer_iso_and_graphical_display_settings() {
         let config = format!("{VALID_CONFIG}\ncdrom_iso = \"installer.iso\"\ndisplay = true\n");
