@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-eframe = { version = "0.38.1", features = ["glow"] }
+eframe = "0.38.1"
 
 [lints]
 workspace = true
