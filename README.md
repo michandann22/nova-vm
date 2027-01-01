@@ -42,6 +42,10 @@ vcpu_count = 2
 qemu_executable = "qemu-system-x86_64"
 disk_image = "images/nova-demo.qcow2"
 disk_format = "qcow2"
+# Optional installer/live ISO (attached read-only; boots from CD-ROM first):
+# cdrom_iso = "images/installer.iso"
+# Open QEMU's graphical display window (defaults to false in CLI configs):
+# display = true
 # Optional UEFI firmware image:
 # firmware = "firmware/OVMF_CODE.fd"
 # Mount the guest disk read-only to protect its contents:
