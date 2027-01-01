@@ -2,8 +2,12 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(1);
 
 /// Durable metadata for one VM process. Process liveness must be verified with
 /// the operating system; a stored PID alone is not proof that a VM is running.
@@ -58,12 +62,40 @@ impl VmRegistry {
         fs::create_dir_all(parent)?;
         let content = toml::to_string_pretty(self)
             .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
-        let temporary = path.with_extension("toml.tmp");
-        fs::write(&temporary, content)?;
+        // Stage beside the registry so publication uses a same-filesystem rename.
+        // Unique names prevent separate NOVA processes from sharing a temp file.
+        let file_name = path
+            .file_name()
+            .unwrap_or_else(|| std::ffi::OsStr::new("vm-registry"));
+        let (temporary, mut file) = loop {
+            let id = NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed);
+            let temporary = parent.join(format!(
+                "{}.{}.{}.tmp",
+                file_name.to_string_lossy(),
+                std::process::id(),
+                id
+            ));
+            match OpenOptions::new().write(true).create_new(true).open(&temporary) {
+                Ok(file) => break (temporary, file),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error),
+            }
+        };
+
+        let write_result = file.write_all(content.as_bytes()).and_then(|()| file.sync_all());
+        drop(file);
+        if let Err(error) = write_result {
+            let _ = fs::remove_file(&temporary);
+            return Err(error);
+        }
         if let Err(error) = fs::rename(&temporary, path) {
             let _ = fs::remove_file(&temporary);
             return Err(error);
         }
+
+        // Flush the directory entry where directory syncing is supported.
+        #[cfg(unix)]
+        fs::File::open(parent)?.sync_all()?;
         Ok(())
     }
 
@@ -157,6 +189,34 @@ mod tests {
         registry.save(&path).unwrap();
         let loaded = VmRegistry::load(&path).unwrap();
         assert_eq!(loaded.get("dev-vm"), Some(&record("dev-vm", 4321)));
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn registry_replaces_existing_file_without_leaving_staging_files() {
+        let path = test_path();
+        let mut registry = VmRegistry::default();
+        registry.upsert(record("first-vm", 4321)).unwrap();
+        registry.save(&path).unwrap();
+
+        registry.remove("first-vm");
+        registry.upsert(record("second-vm", 8765)).unwrap();
+        registry.save(&path).unwrap();
+
+        let loaded = VmRegistry::load(&path).unwrap();
+        assert!(loaded.get("first-vm").is_none());
+        assert_eq!(loaded.get("second-vm"), Some(&record("second-vm", 8765)));
+
+        let prefix = format!("{}.", path.file_name().unwrap().to_string_lossy());
+        let leftovers: Vec<_> = fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| {
+                entry.file_name().to_string_lossy().starts_with(&prefix)
+                    && entry.path().extension().is_some_and(|extension| extension == "tmp")
+            })
+            .collect();
+        assert!(leftovers.is_empty(), "staging files were left behind");
         fs::remove_file(path).unwrap();
     }
 
