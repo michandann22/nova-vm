@@ -135,7 +135,8 @@ impl NovaDesktop {
         match self.validate_config(&config) {
             Ok(_) => {}
             Err(error) => {
-                self.message = format!("Configuration validation failed; VM was not launched.\n{error}");
+                self.message =
+                    format!("Configuration validation failed; VM was not launched.\n{error}");
                 return;
             }
         }
@@ -258,14 +259,20 @@ impl eframe::App for NovaDesktop {
                 ui.separator();
                 ui.heading("Host diagnostics");
                 ui.horizontal(|ui| {
-                    ui.label(format!("{} · {}", std::env::consts::OS, std::env::consts::ARCH));
+                    ui.label(format!(
+                        "{} · {}",
+                        std::env::consts::OS,
+                        std::env::consts::ARCH
+                    ));
                     if ui.small_button("Probe again").clicked() {
                         self.refresh_host();
                     }
                 });
-                egui::ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
-                    ui.monospace(&self.host_output);
-                });
+                egui::ScrollArea::vertical()
+                    .max_height(150.0)
+                    .show(ui, |ui| {
+                        ui.monospace(&self.host_output);
+                    });
                 ui.add_space(12.0);
                 ui.label(
                     "Windows acceleration uses the existing QEMU WHPX backend when available.",
@@ -396,8 +403,12 @@ mod tests {
         assert!(!is_verified_running("stale (process identity mismatch)"));
         assert!(!is_verified_running("unverified"));
         assert!(is_definitively_stopped("stopped (process ID not found)"));
-        assert!(!is_definitively_stopped("running (process identity verified)"));
-        assert!(!is_definitively_stopped("stale (process identity mismatch)"));
+        assert!(!is_definitively_stopped(
+            "running (process identity verified)"
+        ));
+        assert!(!is_definitively_stopped(
+            "stale (process identity mismatch)"
+        ));
     }
 
     #[test]
