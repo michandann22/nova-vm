@@ -34,7 +34,9 @@ struct NovaDesktop {
     memory_mib: String,
     vcpu_count: String,
     qemu_executable: String,
+    qemu_img_executable: String,
     disk_image: String,
+    disk_size: String,
     disk_format: String,
     accelerator: String,
     firmware_path: String,
@@ -57,7 +59,13 @@ impl Default for NovaDesktop {
             memory_mib: "2048".into(),
             vcpu_count: "2".into(),
             qemu_executable: "qemu-system-x86_64".into(),
+            qemu_img_executable: if cfg!(windows) {
+                "qemu-img.exe".into()
+            } else {
+                "qemu-img".into()
+            },
             disk_image: "images/nova-demo.qcow2".into(),
+            disk_size: "20G".into(),
             disk_format: "qcow2".into(),
             accelerator: "tcg".into(),
             firmware_path: String::new(),
@@ -116,6 +124,67 @@ impl NovaDesktop {
 
     fn validate_config(&self, path: &str) -> Result<String, String> {
         self.run_cli(&["validate", path])
+    }
+
+    fn create_disk_image(&mut self) {
+        let executable = self.qemu_img_executable.trim();
+        let path = self.disk_image.trim();
+        let format = self.disk_format.as_str();
+        let size = match validate_disk_size(&self.disk_size) {
+            Ok(size) => size,
+            Err(error) => {
+                self.message = error;
+                return;
+            }
+        };
+        if executable.is_empty() || path.is_empty() {
+            self.message = "QEMU image utility and disk image path are required.".into();
+            return;
+        }
+        if !matches!(format, "qcow2" | "raw") {
+            self.message = "Choose qcow2 or raw disk format.".into();
+            return;
+        }
+        if Path::new(path).exists() {
+            self.message = format!(
+                "Disk image '{path}' already exists. NOVA will not overwrite it."
+            );
+            return;
+        }
+
+        let output = Command::new(executable)
+            .args(["create", "-f", format, path, &size])
+            .output();
+        match output {
+            Ok(output) if output.status.success() => {
+                if Path::new(path).is_file() {
+                    let details = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+                    self.message = if details.is_empty() {
+                        format!("Created {format} disk image '{path}' with virtual size {size}.")
+                    } else {
+                        details
+                    };
+                } else {
+                    self.message = format!(
+                        "qemu-img reported success, but the disk image was not found at '{path}'."
+                    );
+                }
+            }
+            Ok(output) => {
+                let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+                let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+                self.message = if stderr.is_empty() {
+                    format!("qemu-img failed with {}. {stdout}", output.status)
+                } else {
+                    stderr
+                };
+            }
+            Err(error) => {
+                self.message = format!(
+                    "Could not start QEMU image utility at '{executable}': {error}"
+                );
+            }
+        }
     }
 
     fn generate_config(&mut self) {
@@ -272,7 +341,7 @@ struct ConfigTextOptions<'a> {
 
 fn build_config_text(options: ConfigTextOptions<'_>) -> String {
     let mut config = format!(
-        "name = {}\\nworkload = \"system_vm\"\\nmemory_mib = {}\\nvcpu_count = {}\\nqemu_executable = {}\\ndisk_image = {}\\ndisk_format = {}\\nmachine_type = \"q35\"\\naccelerator = {}\\n",
+        "name = {}\nworkload = \"system_vm\"\nmemory_mib = {}\nvcpu_count = {}\nqemu_executable = {}\ndisk_image = {}\ndisk_format = {}\nmachine_type = \"q35\"\naccelerator = {}\n",
         toml_string(options.name),
         options.memory_mib,
         options.vcpu_count,
@@ -283,20 +352,38 @@ fn build_config_text(options: ConfigTextOptions<'_>) -> String {
     );
     if !options.firmware_path.trim().is_empty() {
         config.push_str(&format!(
-            "firmware = {}\\n",
+            "firmware = {}\n",
             toml_string(options.firmware_path.trim())
         ));
     }
     if !options.cpu_model.trim().is_empty() {
         config.push_str(&format!(
-            "cpu_model = {}\\n",
+            "cpu_model = {}\n",
             toml_string(options.cpu_model.trim())
         ));
     }
     if options.disk_read_only {
-        config.push_str("disk_read_only = true\\n");
+        config.push_str("disk_read_only = true\n");
     }
     config
+}
+
+fn validate_disk_size(value: &str) -> Result<String, String> {
+    let value = value.trim();
+    let split_at = value
+        .find(|character: char| !character.is_ascii_digit())
+        .unwrap_or(value.len());
+    let (amount, suffix) = value.split_at(split_at);
+    if amount.is_empty() || !suffix.is_empty() && suffix.len() != 1 {
+        return Err("Disk size must be a positive integer with an optional K, M, G, or T suffix (for example, 20G).".into());
+    }
+    let amount = amount
+        .parse::<u64>()
+        .map_err(|_| "Disk size is outside the supported numeric range.".to_owned())?;
+    if amount == 0 || !matches!(suffix.to_ascii_uppercase().as_str(), "" | "K" | "M" | "G" | "T") {
+        return Err("Disk size must be greater than zero and use bytes, K, M, G, or T.".into());
+    }
+    Ok(value.to_owned())
 }
 
 fn toml_string(value: &str) -> String {
@@ -390,8 +477,17 @@ impl eframe::App for NovaDesktop {
                 });
                 ui.label("QEMU executable");
                 ui.text_edit_singleline(&mut self.qemu_executable);
-                ui.label("Existing guest disk image");
+                ui.label("Guest disk image path");
                 ui.text_edit_singleline(&mut self.disk_image);
+                ui.horizontal(|ui| {
+                    ui.label("Virtual disk size");
+                    ui.text_edit_singleline(&mut self.disk_size);
+                });
+                ui.label("QEMU image utility");
+                ui.text_edit_singleline(&mut self.qemu_img_executable);
+                if ui.button("Create empty guest disk image").clicked() {
+                    self.create_disk_image();
+                }
                 egui::ComboBox::from_label("Disk format")
                     .selected_text(&self.disk_format)
                     .show_ui(ui, |ui| {
@@ -437,7 +533,7 @@ impl eframe::App for NovaDesktop {
                     }
                 });
                 ui.small(
-                    "The guest disk must already exist. Creating a config never overwrites a file.",
+                    "Create a new disk image here, or select an existing one. Existing files are never overwritten.",
                 );
                 ui.add_space(16.0);
                 ui.separator();
@@ -611,6 +707,21 @@ mod tests {
     }
 
     #[test]
+    fn disk_size_accepts_supported_qemu_units() {
+        assert_eq!(validate_disk_size("20G").unwrap(), "20G");
+        assert_eq!(validate_disk_size("512M").unwrap(), "512M");
+        assert_eq!(validate_disk_size("4096").unwrap(), "4096");
+        assert_eq!(validate_disk_size("2t").unwrap(), "2t");
+    }
+
+    #[test]
+    fn disk_size_rejects_zero_and_malformed_values() {
+        for value in ["0", "0G", "-1G", "1.5G", "10GB", "1G;format=raw", "G"] {
+            assert!(validate_disk_size(value).is_err(), "accepted {value}");
+        }
+    }
+
+    #[test]
     fn toml_string_escapes_quotes_and_newlines() {
         assert_eq!(toml_string("guest\"name"), "\"guest\\\"name\"");
         assert_eq!(toml_string("line\nbreak"), "\"line\\nbreak\"");
@@ -648,7 +759,9 @@ mod tests {
             memory_mib: "2048".into(),
             vcpu_count: "2".into(),
             qemu_executable: String::new(),
+            qemu_img_executable: "qemu-img.exe".into(),
             disk_image: String::new(),
+            disk_size: "20G".into(),
             disk_format: "qcow2".into(),
             accelerator: "tcg".into(),
             firmware_path: String::new(),
@@ -676,7 +789,9 @@ mod tests {
             memory_mib: "2048".into(),
             vcpu_count: "2".into(),
             qemu_executable: String::new(),
+            qemu_img_executable: "qemu-img.exe".into(),
             disk_image: String::new(),
+            disk_size: "20G".into(),
             disk_format: "qcow2".into(),
             accelerator: "tcg".into(),
             firmware_path: String::new(),
