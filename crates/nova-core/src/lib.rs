@@ -2,12 +2,14 @@
 
 pub mod qemu;
 pub mod registry;
+pub mod wasm;
 
 pub use qemu::{
     QemuAccelerator, QemuBootConfig, QemuDiskFormat, QemuLaunchPlan, QemuPlanError, QemuProcess,
     QemuVm, QemuVmState, QemuVmStatus,
 };
 pub use registry::{VmRecord, VmRegistry, default_registry_path};
+pub use wasm::{WasmRunLimits, run_wasi_preview1};
 
 use std::fmt;
 
