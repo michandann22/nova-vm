@@ -423,7 +423,10 @@ fn build_config_text(options: ConfigTextOptions<'_>) -> String {
         toml_string(options.accelerator)
     );
     if !options.cdrom_iso.trim().is_empty() {
-        config.push_str(&format!("cdrom_iso = {}\n", toml_string(options.cdrom_iso.trim())));
+        config.push_str(&format!(
+            "cdrom_iso = {}\n",
+            toml_string(options.cdrom_iso.trim())
+        ));
     }
     if options.display {
         config.push_str("display = true\n");
