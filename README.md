@@ -165,11 +165,13 @@ NOVA includes a native Windows desktop manager built with Rust and eframe. It co
 - Pause, resume, restart, stop, inspect and guest-status actions.
 - A VM configuration wizard for name, memory, vCPU count, QEMU executable, guest disk image, disk format, and TCG/WHPX selection.
 - A disk-image creator that invokes the configured `qemu-img` executable to create new `qcow2` or `raw` images with a validated virtual size.
+- QEMU setup tools that search common Windows installation locations and `PATH` for `qemu-system-x86_64.exe` and `qemu-img.exe`, verify both by running their version commands, and save selected executable paths in the per-user NOVA application-data directory.
+- A WHPX readiness action that combines the host capability report with a real QEMU WHPX accelerator initialization check. It reports failures without enabling Windows features or modifying system settings.
 - Advanced boot options for optional UEFI firmware, QEMU CPU model, and read-only guest-disk attachment.
 - Exclusive configuration-file creation (existing files are never overwritten), followed by CLI validation. Firmware paths are checked by the CLI validator before launch.
 - Detached VM launch and registry recovery.
 
-The disk-image creator refuses to run when the target path already exists and passes arguments directly to `qemu-img` without shell interpolation. The image utility must be installed and discoverable at the configured path; NOVA does not download QEMU or provision guest operating systems. Do not modify a disk image while a VM or another process is using it. Build the desktop app with `cargo build -p nova-desktop --release`. CI publishes a separate `nova-desktop-Windows` artifact alongside the CLI. Installer packaging, console display, and integrated QEMU setup remain follow-on work.
+The disk-image creator refuses to run when the target path already exists and passes arguments directly to `qemu-img` without shell interpolation. QEMU discovery checks common Windows install folders, the desktop executable directory, and `PATH`; custom executable paths can still be entered manually. Use **Verify tools** to run the version checks, **Save paths** to persist the selected executables, and **Test WHPX** to attempt actual accelerator initialization. The WHPX action is diagnostic only: it does not enable the Windows Hypervisor Platform optional feature or alter host settings. QEMU must be installed; NOVA does not download QEMU or provision guest operating systems. Do not modify a disk image while a VM or another process is using it. Build the desktop app with `cargo build -p nova-desktop --release`. CI publishes a separate `nova-desktop-Windows` artifact alongside the CLI. Installer packaging, console display, and integrated QEMU setup remain follow-on work.
 
 ## Windows hardware-acceleration CI
 
