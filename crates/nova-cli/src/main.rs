@@ -555,20 +555,19 @@ fn stop_vm_process(record: &VmRecord) -> Result<&'static str, String> {
     if let Some(port) = record.qmp_port
         && send_qmp_powerdown(port)
     {
-            let deadline = Instant::now() + Duration::from_secs(30);
-            loop {
-                match verify_process_identity(record) {
-                    "stopped (process ID not found)" => return Ok("graceful QMP shutdown"),
-                    "running (process identity verified)" => {}
-                    _ => {
-                        return Err("VM process identity changed while waiting for graceful shutdown; refusing forced termination".into());
-                    }
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            match verify_process_identity(record) {
+                "stopped (process ID not found)" => return Ok("graceful QMP shutdown"),
+                "running (process identity verified)" => {}
+                _ => {
+                    return Err("VM process identity changed while waiting for graceful shutdown; refusing forced termination".into());
                 }
-                if Instant::now() >= deadline {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(250));
             }
+            if Instant::now() >= deadline {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(250));
         }
     }
 
