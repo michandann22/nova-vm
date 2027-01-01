@@ -10,6 +10,9 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1120.0, 760.0])
             .with_min_inner_size([820.0, 560.0]),
+        // Avoid initializing Vulkan on Windows: some Intel Vulkan drivers
+        // crash during adapter startup (igvk64.dll). Glow uses OpenGL instead.
+        renderer: eframe::Renderer::Glow,
         ..Default::default()
     };
     eframe::run_native(
