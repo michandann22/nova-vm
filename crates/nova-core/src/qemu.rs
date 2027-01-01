@@ -284,6 +284,29 @@ impl QemuProcess {
         Ok(Self { child })
     }
 
+    /// Start QEMU detached while appending stdout and stderr to a persistent log.
+    pub fn spawn_detached_with_log(
+        plan: &QemuLaunchPlan,
+        log_path: impl AsRef<std::path::Path>,
+    ) -> std::io::Result<Self> {
+        let log_path = log_path.as_ref();
+        if let Some(parent) = log_path.parent().filter(|path| !path.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent)?;
+        }
+        let log = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log_path)?;
+        let stderr = log.try_clone()?;
+        let child = Command::new(&plan.executable)
+            .args(&plan.args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(log))
+            .stderr(Stdio::from(stderr))
+            .spawn()?;
+        Ok(Self { child })
+    }
+
     pub fn id(&self) -> u32 {
         self.child.id()
     }
