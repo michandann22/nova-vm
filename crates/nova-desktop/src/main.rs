@@ -35,9 +35,7 @@ struct NovaDesktop {
 
 impl Default for NovaDesktop {
     fn default() -> Self {
-        let cli_path = default_cli_path()
-            .to_string_lossy()
-            .into_owned();
+        let cli_path = default_cli_path().to_string_lossy().into_owned();
         let mut app = Self {
             cli_path,
             config_path: String::new(),
@@ -55,16 +53,15 @@ impl NovaDesktop {
         let output = Command::new(&self.cli_path)
             .args(args)
             .output()
-            .map_err(|error| {
-                format!(
-                    "Could not start NOVA CLI at '{}': {error}",
-                    self.cli_path
-                )
-            })?;
+            .map_err(|error| format!("Could not start NOVA CLI at '{}': {error}", self.cli_path))?;
         let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
         if output.status.success() {
-            Ok(if stdout.is_empty() { "Command completed.".into() } else { stdout })
+            Ok(if stdout.is_empty() {
+                "Command completed.".into()
+            } else {
+                stdout
+            })
         } else if stderr.is_empty() {
             Err(format!("NOVA CLI exited with {}. {stdout}", output.status))
         } else {
@@ -137,10 +134,20 @@ fn default_cli_path() -> PathBuf {
     let sibling = std::env::current_exe()
         .ok()
         .and_then(|path| path.parent().map(Path::to_path_buf))
-        .map(|parent| parent.join(if cfg!(windows) { "nova-cli.exe" } else { "nova-cli" }));
-    sibling
-        .filter(|path| path.is_file())
-        .unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "nova-cli.exe" } else { "nova-cli" }))
+        .map(|parent| {
+            parent.join(if cfg!(windows) {
+                "nova-cli.exe"
+            } else {
+                "nova-cli"
+            })
+        });
+    sibling.filter(|path| path.is_file()).unwrap_or_else(|| {
+        PathBuf::from(if cfg!(windows) {
+            "nova-cli.exe"
+        } else {
+            "nova-cli"
+        })
+    })
 }
 
 impl eframe::App for NovaDesktop {
@@ -185,7 +192,9 @@ impl eframe::App for NovaDesktop {
                 ui.label(format!("Platform: {}", std::env::consts::OS));
                 ui.label(format!("Architecture: {}", std::env::consts::ARCH));
                 ui.add_space(12.0);
-                ui.label("Windows acceleration uses the existing QEMU WHPX backend when available.");
+                ui.label(
+                    "Windows acceleration uses the existing QEMU WHPX backend when available.",
+                );
             });
 
         egui::CentralPanel::default().show(ctx, |ui| {
