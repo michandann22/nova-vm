@@ -164,7 +164,8 @@ NOVA includes a native Windows desktop manager built with Rust and eframe. It co
 - Automatic registry refresh and host capability/acceleration diagnostics.
 - Pause, resume, restart, stop, inspect and guest-status actions.
 - A VM configuration wizard for name, memory, vCPU count, QEMU executable, existing disk image, disk format, and TCG/WHPX selection.
-- Exclusive configuration-file creation (existing files are never overwritten), followed by CLI validation.
+- Advanced boot options for optional UEFI firmware, QEMU CPU model, and read-only guest-disk attachment.
+- Exclusive configuration-file creation (existing files are never overwritten), followed by CLI validation. Firmware paths are checked by the CLI validator before launch.
 - Detached VM launch and registry recovery.
 
 The desktop manager deliberately reuses the existing CLI and registry safety checks instead of introducing a second VM-control implementation. The wizard creates a configuration file; it does not create a guest disk, install QEMU, or provision guest operating systems. Build it with `cargo build -p nova-desktop --release`. CI publishes a separate `nova-desktop-Windows` artifact alongside the CLI. Installer packaging, console display, and integrated QEMU setup remain follow-on work.
