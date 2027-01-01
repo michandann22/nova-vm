@@ -107,7 +107,11 @@ impl QemuLaunchPlan {
                 "disk image path must not be empty".into(),
             ));
         }
-        if boot.cdrom_iso.as_ref().is_some_and(|path| path.as_os_str().is_empty()) {
+        if boot
+            .cdrom_iso
+            .as_ref()
+            .is_some_and(|path| path.as_os_str().is_empty())
+        {
             return Err(QemuPlanError::InvalidBootConfig(
                 "CD-ROM ISO path must not be empty when supplied".into(),
             ));
@@ -186,7 +190,11 @@ impl QemuLaunchPlan {
                 }
             ),
             "-boot".into(),
-            if boot.cdrom_iso.is_some() { "order=d".into() } else { "order=c".into() },
+            if boot.cdrom_iso.is_some() {
+                "order=d".into()
+            } else {
+                "order=c".into()
+            },
             "-serial".into(),
             "stdio".into(),
             "-monitor".into(),
@@ -591,10 +599,25 @@ mod tests {
         let mut boot = boot_config();
         boot.cdrom_iso = Some("installer.iso".into());
         boot.display = true;
-        let plan = QemuLaunchPlan::from_spec_with_boot_config(&system_vm(), "qemu-system-x86_64", &boot).unwrap();
-        assert!(plan.args.windows(2).any(|pair| pair == ["-boot", "order=d"]));
-        assert!(plan.args.iter().any(|arg| arg == "file=installer.iso,media=cdrom,readonly=on"));
-        assert!(!plan.args.windows(2).any(|pair| pair == ["-display", "none"]));
+        let plan =
+            QemuLaunchPlan::from_spec_with_boot_config(&system_vm(), "qemu-system-x86_64", &boot)
+                .unwrap();
+        assert!(
+            plan.args
+                .windows(2)
+                .any(|pair| pair == ["-boot", "order=d"])
+        );
+        assert!(
+            plan.args
+                .iter()
+                .any(|arg| arg == "file=installer.iso,media=cdrom,readonly=on")
+        );
+        assert!(
+            !plan
+                .args
+                .windows(2)
+                .any(|pair| pair == ["-display", "none"])
+        );
     }
 
     #[test]
