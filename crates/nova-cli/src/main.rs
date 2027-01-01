@@ -745,11 +745,22 @@ fn vm_restart(name: &str) -> Result<String, String> {
         ]);
     }
 
+    let log_path = vm_log_path(&path, name);
+    if let Some(parent) = log_path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("could not create VM log directory: {error}"))?;
+    }
+    let log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_path)
+        .map_err(|error| format!("could not open VM log {}: {error}", log_path.display()))?;
+    let stderr = log.try_clone().map_err(|error| error.to_string())?;
     let mut child = std::process::Command::new(&record.executable)
         .args(&record.launch_args)
         .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+        .stdout(std::process::Stdio::from(log))
+        .stderr(std::process::Stdio::from(stderr))
         .spawn()
         .map_err(|error| format!("failed to restart QEMU: {error}"))?;
     let process_id = child.id();
@@ -1042,6 +1053,24 @@ fn launch_config(path: &str, detached: bool) -> Result<Option<std::process::Exit
         .map_err(|error| format!("failed while waiting for QEMU: {error}"))
 }
 
+fn vm_log_path(registry_path: &Path, name: &str) -> PathBuf {
+    let safe_name: String = name
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || matches!(character, '-' | '_') {
+                character
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    registry_path
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join("logs")
+        .join(format!("{safe_name}.log"))
+}
+
 fn launch_detached(spec: &VmSpec, plan: &QemuLaunchPlan) -> Result<(), String> {
     let registry_path = default_registry_path().map_err(|error| error.to_string())?;
     let mut registry = VmRegistry::load(&registry_path).map_err(|error| error.to_string())?;
@@ -1090,7 +1119,8 @@ fn launch_detached(spec: &VmSpec, plan: &QemuLaunchPlan) -> Result<(), String> {
         executable: plan.executable.clone(),
         args: launch_args.clone(),
     };
-    let mut process = QemuProcess::spawn_detached(&qmp_plan)
+    let log_path = vm_log_path(&registry_path, &spec.name);
+    let mut process = QemuProcess::spawn_detached_with_log(&qmp_plan, &log_path)
         .map_err(|error| format!("failed to start {}: {error}", plan.executable.display()))?;
     let process_id = process.id();
 
@@ -1137,6 +1167,7 @@ fn launch_detached(spec: &VmSpec, plan: &QemuLaunchPlan) -> Result<(), String> {
         spec.name, process_id
     );
     println!("Registry: {}", registry_path.display());
+    println!("QEMU log: {}", log_path.display());
     Ok(())
 }
 
