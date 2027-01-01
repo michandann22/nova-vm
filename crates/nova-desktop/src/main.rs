@@ -29,6 +29,7 @@ struct NovaDesktop {
     cli_path: String,
     config_path: String,
     registry_output: String,
+    host_output: String,
     message: String,
     pending_confirmation: Option<(String, String)>,
     last_refresh: Instant,
@@ -41,11 +42,13 @@ impl Default for NovaDesktop {
             cli_path,
             config_path: String::new(),
             registry_output: String::new(),
+            host_output: String::new(),
             message: "Connect to the NOVA CLI, then refresh your VM registry.".into(),
             pending_confirmation: None,
             last_refresh: Instant::now() - Duration::from_secs(10),
         };
         app.refresh();
+        app.refresh_host();
         app
     }
 }
@@ -80,6 +83,17 @@ impl NovaDesktop {
             }
             Err(error) => self.message = error,
         }
+    }
+
+    fn refresh_host(&mut self) {
+        match self.run_cli(&["host"]) {
+            Ok(output) => self.host_output = output,
+            Err(error) => self.host_output = error,
+        }
+    }
+
+    fn validate_config(&self, path: &str) -> Result<String, String> {
+        self.run_cli(&["validate", path])
     }
 
     fn request_vm_action(&mut self, action: &str, name: &str) {
@@ -117,6 +131,13 @@ impl NovaDesktop {
         if config.is_empty() {
             self.message = "Choose a NOVA TOML configuration path first.".into();
             return;
+        }
+        match self.validate_config(&config) {
+            Ok(_) => {}
+            Err(error) => {
+                self.message = format!("Configuration validation failed; VM was not launched.\\n{error}");
+                return;
+            }
         }
         match self.run_cli(&["launch", "--detach", &config]) {
             Ok(output) => self.message = output,
@@ -217,14 +238,34 @@ impl eframe::App for NovaDesktop {
                 ui.heading("Launch a VM");
                 ui.label("TOML configuration file");
                 ui.text_edit_singleline(&mut self.config_path);
-                if ui.button("Launch detached").clicked() {
-                    self.launch_config();
-                }
+                ui.horizontal(|ui| {
+                    if ui.button("Validate configuration").clicked() {
+                        let config = self.config_path.trim().to_owned();
+                        if config.is_empty() {
+                            self.message = "Choose a NOVA TOML configuration path first.".into();
+                        } else {
+                            self.message = match self.validate_config(&config) {
+                                Ok(output) => output,
+                                Err(error) => format!("Configuration validation failed.\\n{error}"),
+                            };
+                        }
+                    }
+                    if ui.button("Launch detached").clicked() {
+                        self.launch_config();
+                    }
+                });
                 ui.add_space(16.0);
                 ui.separator();
-                ui.heading("Host");
-                ui.label(format!("Platform: {}", std::env::consts::OS));
-                ui.label(format!("Architecture: {}", std::env::consts::ARCH));
+                ui.heading("Host diagnostics");
+                ui.horizontal(|ui| {
+                    ui.label(format!("{} · {}", std::env::consts::OS, std::env::consts::ARCH));
+                    if ui.small_button("Probe again").clicked() {
+                        self.refresh_host();
+                    }
+                });
+                egui::ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
+                    ui.monospace(&self.host_output);
+                });
                 ui.add_space(12.0);
                 ui.label(
                     "Windows acceleration uses the existing QEMU WHPX backend when available.",
