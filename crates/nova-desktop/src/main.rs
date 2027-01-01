@@ -151,13 +151,13 @@ fn default_cli_path() -> PathBuf {
 }
 
 impl eframe::App for NovaDesktop {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         if self.last_refresh.elapsed() >= Duration::from_secs(5) {
             self.refresh_registry_without_replacing_message();
         }
-        ctx.request_repaint_after(Duration::from_secs(1));
+        ui.ctx().request_repaint_after(Duration::from_secs(1));
 
-        egui::TopBottomPanel::top("header").show(ctx, |ui| {
+        egui::Panel::top("header").show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("NOVA VM");
                 ui.separator();
@@ -170,10 +170,10 @@ impl eframe::App for NovaDesktop {
             });
         });
 
-        egui::SidePanel::left("sidebar")
+        egui::Panel::left("sidebar")
             .resizable(true)
             .default_width(290.0)
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 ui.heading("Connection");
                 ui.label("NOVA CLI executable");
                 ui.text_edit_singleline(&mut self.cli_path);
