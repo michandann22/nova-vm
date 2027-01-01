@@ -1031,9 +1031,8 @@ fn launch_detached(spec: &VmSpec, plan: &QemuLaunchPlan) -> Result<(), String> {
                     spec.name, existing.process_id
                 ));
             }
-            "stopped (process ID not found)" if launch_record_replacement_allowed(
-                verify_process_identity(existing),
-            ) =>
+            "stopped (process ID not found)"
+                if launch_record_replacement_allowed(verify_process_identity(existing)) =>
             {
                 registry.remove(&spec.name);
             }
